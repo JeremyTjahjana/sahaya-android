@@ -1,0 +1,5 @@
+# This directory is a Syncthing folder marker.
+# Do not delete.
+
+folderID: hrfts-d4hgg
+created: 2026-11-21T15:08:50+07:00

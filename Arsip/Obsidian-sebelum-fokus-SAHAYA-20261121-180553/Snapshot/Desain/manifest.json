@@ -1,0 +1,239 @@
+{
+  "project": "SAHAYA",
+  "kind": "User-authorized static visual mockups, NOT implementation",
+  "author": "Hermes Agent / Nous Research — authoring prosedural SVG + Pillow; bukan tangkapan aplikasi",
+  "provenance": "Mockup statis SAHAYA; semua peta, POI, jadwal, cuaca dan angka adalah ilustrasi. Referensi hanya untuk tata visual; tanpa logo, foto, atau elemen booking Gojek.",
+  "review_status": {
+    "automated": "PASS: see validation.json",
+    "visual": "PASS: actual pixels inspected; reviewed-asset checksums current",
+    "product": "Assistant-proposed architecture; user approved brand green and supplied visual reference only",
+    "release": "Not implemented or release-validated"
+  },
+  "input": {
+    "path": "Aset/referensi-gojek.png",
+    "sha256": "148dbdd51ffc753f68203e758caa4ff8024a17ef454136f7560404d557734958",
+    "used_for": "Map-led hierarchy, rounded white sheet, green brand, floating map controls; no pixels reused in authored UI",
+    "excluded": "Gojek logo, driver portrait, booking, vehicle and passenger information"
+  },
+  "fonts": [
+    {
+      "role": "regular",
+      "family": "Noto Sans",
+      "path": "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+      "sha256": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d"
+    },
+    {
+      "role": "bold",
+      "family": "Noto Sans",
+      "path": "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+      "sha256": "e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5"
+    }
+  ],
+  "environment": {
+    "python": "3.14.9",
+    "pillow": "13.0.0",
+    "network_used": false,
+    "extra_installs": false
+  },
+  "tokens": {
+    "brand": "#00C853",
+    "primary": "#006B3C",
+    "ink": "#143A2A",
+    "muted": "#496357",
+    "white": "#FFFFFF",
+    "mint": "#E8F5EC",
+    "paper": "#F4F8F4",
+    "line": "#BACDC3",
+    "outline": "#7B9485",
+    "map": "#E6EEE7",
+    "block": "#D5E3D8",
+    "park": "#C5DEBE",
+    "water": "#BFDFE7",
+    "amber": "#FFF1CA",
+    "on_amber": "#644700"
+  },
+  "dimensions": {
+    "paired_screens": 5,
+    "svg_xml_parsed": 5,
+    "png_decoded": 6,
+    "text_bounds_checked": 103,
+    "board_text_bounds_checked": 28,
+    "text_overlap_pairs": 0,
+    "static_touch_target_bounds_checked": 41,
+    "flow_groups_checked": 29,
+    "minimum_normal_text_contrast": 4.544,
+    "button_white_on_primary_contrast": 6.628,
+    "input_outline_on_white_contrast": 3.273,
+    "input_outline_on_paper_contrast": 3.051,
+    "app_logical_size": [
+      412,
+      892
+    ],
+    "artifact_svg_size": [
+      412,
+      928
+    ],
+    "screen_png_size": [
+      824,
+      1856
+    ],
+    "contact_sheet_size": [
+      1800,
+      2600
+    ],
+    "result": "PASS",
+    "scope": "Static authored geometry and text contrast only; not native runtime, accessibility service or sensor validation."
+  },
+  "outputs": [
+    {
+      "path": "Aset/01-personalisasi.png",
+      "sha256": "44b5a3db6e600e3c6a953cb8275d35e8fde11e90cc5c9b2f1b3cf5f0e6db8e37",
+      "bytes": 81473,
+      "dimensions": [
+        824,
+        1856
+      ]
+    },
+    {
+      "path": "Aset/01-personalisasi.svg",
+      "sha256": "1aef3719f145d68618002e4285e2ef2f74bddc6ef1064fca6d98793d2e2ba714",
+      "bytes": 9052,
+      "dimensions": [
+        412,
+        928
+      ]
+    },
+    {
+      "path": "Aset/02-persiapan.png",
+      "sha256": "2f67eccc3039221024afd2d44c98b18472d2c2c01ae4254a1b9aa00a98512e46",
+      "bytes": 85690,
+      "dimensions": [
+        824,
+        1856
+      ]
+    },
+    {
+      "path": "Aset/02-persiapan.svg",
+      "sha256": "478a64f1c257f5fe6c2d114fd0988d70952a94d6b583f1e0853bd1c86866e70a",
+      "bytes": 11891,
+      "dimensions": [
+        412,
+        928
+      ]
+    },
+    {
+      "path": "Aset/03-sesi-aktif.png",
+      "sha256": "80d9ab6c6790233163989217ea18c0815d06a9826b46a60e99caf18689ae52a5",
+      "bytes": 85168,
+      "dimensions": [
+        824,
+        1856
+      ]
+    },
+    {
+      "path": "Aset/03-sesi-aktif.svg",
+      "sha256": "9bcafbcc55c97f749049a0d2866aad2e38e3aa96e20e72da2ec43ec31efc7504",
+      "bytes": 11745,
+      "dimensions": [
+        412,
+        928
+      ]
+    },
+    {
+      "path": "Aset/04-tempat-rehat.png",
+      "sha256": "9011ed46e9179629954f23efa61316f711b8bb75d72ecf3d5c72f2554ef0a3e1",
+      "bytes": 78786,
+      "dimensions": [
+        824,
+        1856
+      ]
+    },
+    {
+      "path": "Aset/04-tempat-rehat.svg",
+      "sha256": "08a5f69882c11a5f3d05105e37a344168cb5d069c20c71f27315ac467557f03d",
+      "bytes": 14273,
+      "dimensions": [
+        412,
+        928
+      ]
+    },
+    {
+      "path": "Aset/05-kontribusi.png",
+      "sha256": "78f41ea88f2526bd1782654008ba28c6e82e7668473a24134cb4a19f28d63745",
+      "bytes": 102800,
+      "dimensions": [
+        824,
+        1856
+      ]
+    },
+    {
+      "path": "Aset/05-kontribusi.svg",
+      "sha256": "5794e953202c066c759ba514400829bfcaa3dadbb44a1ce77903efd18850aeeb",
+      "bytes": 10126,
+      "dimensions": [
+        412,
+        928
+      ]
+    },
+    {
+      "path": "Aset/00-ringkasan-ui.png",
+      "sha256": "b75501d546331a33372554a3d76229779be3a588e45900210ef3aa76078206dc",
+      "bytes": 680368,
+      "dimensions": [
+        1800,
+        2600
+      ]
+    },
+    {
+      "path": "Aset/referensi-gojek.png",
+      "sha256": "148dbdd51ffc753f68203e758caa4ff8024a17ef454136f7560404d557734958",
+      "bytes": 539931,
+      "dimensions": [
+        582,
+        1093
+      ]
+    },
+    {
+      "path": "validation.json",
+      "sha256": "fe705b8571cc44f24bbce818c4ee4ac6e9b0af542220e2b8019cf3c9bb8c5f6f",
+      "bytes": 43484
+    },
+    {
+      "path": "scripts/render_sahaya.py",
+      "sha256": "465a4e9957e531ce87e41628672de281036c90c13a081a5e0b359128051aab62",
+      "bytes": 29340
+    },
+    {
+      "path": "01 Desain UI.md",
+      "sha256": "95c0b4a6c8bc5fcce8f10a98d3617aacbfacaf208366040bca4b386f32324b46",
+      "bytes": 8842
+    },
+    {
+      "path": "visual-review.json",
+      "sha256": "5580581b957f566c276700066025801771124f92200f723d05ae6ff0b4916fd1",
+      "bytes": 3167
+    },
+    {
+      "path": "scripts/verify_reproducibility.py",
+      "sha256": "5d11a48ddb5cf80a2c91e28d9f6df22d254b9b82e0a7f59ba4c970cf4fd3752d",
+      "bytes": 3269
+    }
+  ],
+  "source_count": 2,
+  "source_roles": [
+    "scripts/render_sahaya.py",
+    "scripts/verify_reproducibility.py"
+  ],
+  "paired_output_count": 10,
+  "overview_count": 1,
+  "reference_count": 1,
+  "notes": [
+    "Bogor is illustrative, not a chosen launch city.",
+    "Warung Teduh is fictional; no actual POI or verified facilities.",
+    "No actual GPS, map provider, background monitoring, weather, navigation or timers.",
+    "The permission checkbox on screen 05 depicts an example checked state only.",
+    "All SVG text uses the installed Noto Sans font; PNG is the authoritative rendered specimen.",
+    "Repeat submissions by one person are not independent confirmation. Verification thresholds including five drivers/two visits remain open.",
+    "No image-generation API used. Original offline drawing primitives feed both SVG and Pillow."
+  ]
+}

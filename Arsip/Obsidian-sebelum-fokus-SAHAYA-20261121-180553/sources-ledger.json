@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": 1,
+      "url": "https://developers.google.com/maps/documentation/android-sdk/maps-compose",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 2,
+      "url": "https://developers.google.com/maps/documentation/android-sdk/get-api-key",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 3,
+      "url": "https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 4,
+      "url": "https://developer.android.com/about/versions/14/behavior-changes-14",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 5,
+      "url": "https://developers.google.com/maps/documentation/places/android-sdk/policies",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 6,
+      "url": "https://firebase.google.com/docs/projects/billing/firebase-pricing-plans",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 7,
+      "url": "https://data.bmkg.go.id/prakiraan-cuaca",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 8,
+      "url": "https://open-meteo.com/en/docs/air-quality-api",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 9,
+      "url": "https://open-meteo.com/en/pricing",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 10,
+      "url": "https://developer.android.com/topic/architecture/data-layer/offline-first",
+      "title": "",
+      "accessed": "2026-11-21"
+    },
+    {
+      "id": 11,
+      "url": "https://developer.android.com/develop/sensors-and-location/location/battery/scenarios",
+      "title": "",
+      "accessed": "2026-11-21"
+    }
+  ]
+}

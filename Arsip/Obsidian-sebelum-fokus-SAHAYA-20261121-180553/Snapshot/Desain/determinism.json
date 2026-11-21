@@ -1,0 +1,72 @@
+{
+  "result": "PASS",
+  "renders": 2,
+  "all_bytes_identical": true,
+  "compared_file_count": 18,
+  "compared_files": [
+    "01 Desain UI.md",
+    "Aset/00-ringkasan-ui.png",
+    "Aset/01-personalisasi.png",
+    "Aset/01-personalisasi.svg",
+    "Aset/02-persiapan.png",
+    "Aset/02-persiapan.svg",
+    "Aset/03-sesi-aktif.png",
+    "Aset/03-sesi-aktif.svg",
+    "Aset/04-tempat-rehat.png",
+    "Aset/04-tempat-rehat.svg",
+    "Aset/05-kontribusi.png",
+    "Aset/05-kontribusi.svg",
+    "Aset/referensi-gojek.png",
+    "manifest.json",
+    "scripts/render_sahaya.py",
+    "scripts/verify_reproducibility.py",
+    "validation.json",
+    "visual-review.json"
+  ],
+  "paired_screen_count": 5,
+  "png_screen_count": 5,
+  "svg_count": 5,
+  "contact_sheet_count": 1,
+  "copied_reference_count": 1,
+  "authoring_script_count": 1,
+  "verification_script_count": 1,
+  "source_scripts_total": 2,
+  "manifest_entries_hash_verified": 17,
+  "reviewed_assets_hash_verified": 11,
+  "font_hashes_verified": 2,
+  "reference_sha256": "148dbdd51ffc753f68203e758caa4ff8024a17ef454136f7560404d557734958",
+  "obsidian_png_embeds_resolved": 6,
+  "static_validation": {
+    "paired_screens": 5,
+    "svg_xml_parsed": 5,
+    "png_decoded": 6,
+    "text_bounds_checked": 103,
+    "board_text_bounds_checked": 28,
+    "text_overlap_pairs": 0,
+    "static_touch_target_bounds_checked": 41,
+    "flow_groups_checked": 29,
+    "minimum_normal_text_contrast": 4.544,
+    "button_white_on_primary_contrast": 6.628,
+    "input_outline_on_white_contrast": 3.273,
+    "input_outline_on_paper_contrast": 3.051,
+    "app_logical_size": [
+      412,
+      892
+    ],
+    "artifact_svg_size": [
+      412,
+      928
+    ],
+    "screen_png_size": [
+      824,
+      1856
+    ],
+    "contact_sheet_size": [
+      1800,
+      2600
+    ],
+    "result": "PASS",
+    "scope": "Static authored geometry and text contrast only; not native runtime, accessibility service or sensor validation."
+  },
+  "scope": "Same local environment; excludes determinism.json itself and Python cache. No native app execution."
+}

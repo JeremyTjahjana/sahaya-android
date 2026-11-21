@@ -1,0 +1,29 @@
+{
+  "active_notes": 7,
+  "previous_notes": 9,
+  "links_checked": 33,
+  "heading_targets_checked": 2,
+  "broken_links": [],
+  "ambiguous_links": [],
+  "heading_errors": [],
+  "frozen_files_hash_verified": 34,
+  "retired_originals_hash_verified": 27,
+  "protected_live_files_hash_verified": 6,
+  "workspace_paths_checked": 13,
+  "feature_acceptance_pairs": 8,
+  "requirements": {
+    "official_sahaya_android_maps": true,
+    "no_external_map_substitution": true,
+    "notifications_and_cooldown": true,
+    "dashboard_all_requested_fields": true,
+    "green_orange_illustrations_deferred": true,
+    "billing_not_authorized": true,
+    "google_doc_not_synced": true,
+    "no_runtime_claim": true
+  },
+  "old_markdown_bytes": 41892,
+  "new_markdown_bytes": 25796,
+  "markdown_reduction_percent": 38.4,
+  "result": "PASS",
+  "scope": "Documentation consistency, links, bytes and config references; not app execution or Obsidian UI rendering"
+}

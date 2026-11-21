@@ -1,0 +1,2348 @@
+{
+  "summary": {
+    "paired_screens": 5,
+    "svg_xml_parsed": 5,
+    "png_decoded": 6,
+    "text_bounds_checked": 103,
+    "board_text_bounds_checked": 28,
+    "text_overlap_pairs": 0,
+    "static_touch_target_bounds_checked": 41,
+    "flow_groups_checked": 29,
+    "minimum_normal_text_contrast": 4.544,
+    "button_white_on_primary_contrast": 6.628,
+    "input_outline_on_white_contrast": 3.273,
+    "input_outline_on_paper_contrast": 3.051,
+    "app_logical_size": [
+      412,
+      892
+    ],
+    "artifact_svg_size": [
+      412,
+      928
+    ],
+    "screen_png_size": [
+      824,
+      1856
+    ],
+    "contact_sheet_size": [
+      1800,
+      2600
+    ],
+    "result": "PASS",
+    "scope": "Static authored geometry and text contrast only; not native runtime, accessibility service or sensor validation."
+  },
+  "text": [
+    {
+      "screen": "01-personalisasi",
+      "text": "Mockup statis • data contoh",
+      "bounds": [
+        127.66015625,
+        13.0,
+        284.16015625,
+        25.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "09.41",
+      "bounds": [
+        24.0,
+        55.5,
+        57.5,
+        65.0
+      ],
+      "size": 13,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "SAHAYA",
+      "bounds": [
+        46.0,
+        96.0,
+        135.5,
+        113.0
+      ],
+      "size": 23,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Lewati",
+      "bounds": [
+        341.3125,
+        99.0,
+        387.8125,
+        110.0
+      ],
+      "size": 14,
+      "contrast": 6.628,
+      "foreground": "#006B3C",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Atur ritme kerjamu",
+      "bounds": [
+        24.0,
+        144.0,
+        277.0,
+        170.5
+      ],
+      "size": 26,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Bisa diubah kapan saja.",
+      "bounds": [
+        24.0,
+        180.5,
+        200.5,
+        197.0
+      ],
+      "size": 16,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Hari kerja",
+      "bounds": [
+        24.0,
+        220.5,
+        113.5,
+        238.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Sen",
+      "bounds": [
+        52.5078125,
+        270.0,
+        79.5078125,
+        281.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Sel",
+      "bounds": [
+        147.14453125,
+        269.5,
+        168.64453125,
+        281.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Rab",
+      "bounds": [
+        235.7734375,
+        269.5,
+        264.2734375,
+        281.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Kam",
+      "bounds": [
+        325.125,
+        270.0,
+        359.125,
+        281.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Jum",
+      "bounds": [
+        49.7265625,
+        326.0,
+        80.7265625,
+        340.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Sab",
+      "bounds": [
+        145.0625,
+        325.5,
+        171.0625,
+        337.0
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Min",
+      "bounds": [
+        236.62890625,
+        325.5,
+        263.12890625,
+        337.0
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Jam kerja",
+      "bounds": [
+        22.5,
+        375.5,
+        109.5,
+        393.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Mulai",
+      "bounds": [
+        38.0,
+        416.0,
+        69.0,
+        425.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "07.00",
+      "bounds": [
+        38.0,
+        435.0,
+        89.5,
+        449.0
+      ],
+      "size": 20,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Selesai",
+      "bounds": [
+        230.0,
+        416.0,
+        269.0,
+        425.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "17.00",
+      "bounds": [
+        230.0,
+        435.0,
+        281.5,
+        449.0
+      ],
+      "size": 20,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Area kerja",
+      "bounds": [
+        24.0,
+        482.5,
+        117.0,
+        500.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Bogor",
+      "bounds": [
+        78.0,
+        534.0,
+        129.0,
+        550.0
+      ],
+      "size": 17,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Area contoh, bukan kota peluncuran.",
+      "bounds": [
+        24.0,
+        579.5,
+        267.0,
+        593.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Pengingat",
+      "bounds": [
+        24.0,
+        617.5,
+        116.5,
+        635.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Saat waktunya mempertimbangkan jeda",
+      "bounds": [
+        62.4921875,
+        666.5,
+        369.4921875,
+        681.5
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Tanpa pengingat",
+      "bounds": [
+        146.625,
+        726.5,
+        265.625,
+        741.5
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Detail kesehatan tidak diperlukan.",
+      "bounds": [
+        24.0,
+        779.5,
+        248.5,
+        793.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "01-personalisasi",
+      "text": "Lanjut",
+      "bounds": [
+        180.21875,
+        834.5,
+        231.71875,
+        851.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#FFFFFF",
+      "background": "#006B3C"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Mockup statis • data contoh",
+      "bounds": [
+        127.66015625,
+        13.0,
+        284.16015625,
+        25.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "09.41",
+      "bounds": [
+        24.0,
+        55.5,
+        57.5,
+        65.0
+      ],
+      "size": 13,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "SAHAYA",
+      "bounds": [
+        46.0,
+        96.0,
+        135.5,
+        113.0
+      ],
+      "size": 23,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Siap memulai hari?",
+      "bounds": [
+        24.0,
+        144.0,
+        272.0,
+        170.5
+      ],
+      "size": 26,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Persiapan singkat sebelum bekerja.",
+      "bounds": [
+        24.0,
+        180.5,
+        291.0,
+        197.0
+      ],
+      "size": 16,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Jadwal contoh",
+      "bounds": [
+        82.5,
+        233.5,
+        176.5,
+        246.5
+      ],
+      "size": 14,
+      "contrast": 5.834,
+      "foreground": "#496357",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "07.00–17.00 · Senin",
+      "bounds": [
+        84.0,
+        259.0,
+        286.5,
+        276.0
+      ],
+      "size": 22,
+      "contrast": 11.21,
+      "foreground": "#143A2A",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Cuaca contoh · Bogor",
+      "bounds": [
+        84.0,
+        333.5,
+        225.5,
+        347.5
+      ],
+      "size": 14,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "28°C · Potensi hujan",
+      "bounds": [
+        84.0,
+        361.5,
+        291.5,
+        382.0
+      ],
+      "size": 21,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Bawa yang penting",
+      "bounds": [
+        24.0,
+        430.0,
+        236.0,
+        452.5
+      ],
+      "size": 22,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Jas hujan",
+      "bounds": [
+        76.5,
+        487.5,
+        160.5,
+        505.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Botol minum",
+      "bounds": [
+        78.0,
+        555.5,
+        195.0,
+        569.0
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Izin lokasi belum diatur",
+      "bounds": [
+        84.0,
+        640.0,
+        285.0,
+        653.0
+      ],
+      "size": 17,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Atur izin & status pemantauan",
+      "bounds": [
+        84.0,
+        670.5,
+        284.0,
+        684.5
+      ],
+      "size": 14,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Atur persiapan saat berhenti di tempat aman.",
+      "bounds": [
+        24.0,
+        739.5,
+        367.5,
+        756.0
+      ],
+      "size": 16,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "02-persiapan",
+      "text": "Mulai kerja",
+      "bounds": [
+        160.8125,
+        834.5,
+        251.3125,
+        851.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#FFFFFF",
+      "background": "#006B3C"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Mockup statis • data contoh",
+      "bounds": [
+        127.66015625,
+        13.0,
+        284.16015625,
+        25.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "09.41",
+      "bounds": [
+        24.0,
+        55.5,
+        57.5,
+        65.0
+      ],
+      "size": 13,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Taman",
+      "bounds": [
+        177.09375,
+        201.5,
+        215.09375,
+        210.0
+      ],
+      "size": 12,
+      "contrast": 4.544,
+      "foreground": "#496357",
+      "background": "#C5DEBE"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Peta ilustratif",
+      "bounds": [
+        39.5625,
+        209.0,
+        115.5625,
+        218.0
+      ],
+      "size": 12,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "SAHAYA",
+      "bounds": [
+        59.0,
+        102.0,
+        137.0,
+        116.0
+      ],
+      "size": 20,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Pemantauan latar aktif",
+      "bounds": [
+        59.0,
+        156.5,
+        235.0,
+        168.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Sedang bekerja",
+      "bounds": [
+        24.0,
+        489.0,
+        225.0,
+        515.5
+      ],
+      "size": 26,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Perkiraan, bukan penilaian kondisi tubuh.",
+      "bounds": [
+        24.0,
+        526.5,
+        297.5,
+        540.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Durasi sesi · contoh",
+      "bounds": [
+        24.0,
+        567.5,
+        152.0,
+        578.0
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "02 j 10 m",
+      "bounds": [
+        24.0,
+        594.0,
+        146.0,
+        621.5
+      ],
+      "size": 28,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Bergerak · estimasi",
+      "bounds": [
+        224.0,
+        567.5,
+        349.5,
+        581.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "01 j 35 m",
+      "bounds": [
+        224.0,
+        596.0,
+        333.0,
+        621.0
+      ],
+      "size": 25,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Pertimbangkan jeda",
+      "bounds": [
+        24.0,
+        667.0,
+        248.5,
+        689.5
+      ],
+      "size": 22,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Cek kebutuhanmu saat sudah berhenti.",
+      "bounds": [
+        24.0,
+        700.5,
+        302.5,
+        712.0
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Tak perlu membuka aplikasi saat melaju.",
+      "bounds": [
+        24.0,
+        724.5,
+        290.5,
+        738.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Cari tempat rehat",
+      "bounds": [
+        146.65625,
+        780.5,
+        289.15625,
+        797.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#FFFFFF",
+      "background": "#006B3C"
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "text": "Selesai kerja",
+      "bounds": [
+        155.77734375,
+        852.5,
+        256.27734375,
+        869.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#006B3C",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Mockup statis • data contoh",
+      "bounds": [
+        127.66015625,
+        13.0,
+        284.16015625,
+        25.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "09.41",
+      "bounds": [
+        24.0,
+        55.5,
+        57.5,
+        65.0
+      ],
+      "size": 13,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Taman",
+      "bounds": [
+        177.09375,
+        201.5,
+        215.09375,
+        210.0
+      ],
+      "size": 12,
+      "contrast": 4.544,
+      "foreground": "#496357",
+      "background": "#C5DEBE"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Peta ilustratif",
+      "bounds": [
+        39.5625,
+        209.0,
+        115.5625,
+        218.0
+      ],
+      "size": 12,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Tempat rehat",
+      "bounds": [
+        141.046875,
+        100.5,
+        269.046875,
+        119.5
+      ],
+      "size": 19,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Kandidat · belum dikonfirmasi",
+      "bounds": [
+        69.0546875,
+        433.0,
+        281.0546875,
+        444.0
+      ],
+      "size": 14,
+      "contrast": 7.649,
+      "foreground": "#644700",
+      "background": "#FFF1CA"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Warung Teduh",
+      "bounds": [
+        24.0,
+        476.0,
+        227.5,
+        503.5
+      ],
+      "size": 28,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Perkiraan 450 m · contoh",
+      "bounds": [
+        24.0,
+        516.5,
+        212.0,
+        529.0
+      ],
+      "size": 16,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Toilet",
+      "bounds": [
+        61.2734375,
+        605.5,
+        102.7734375,
+        617.0
+      ],
+      "size": 15,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Parkir",
+      "bounds": [
+        183.0078125,
+        605.5,
+        229.0078125,
+        617.0
+      ],
+      "size": 15,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Teduh",
+      "bounds": [
+        307.1484375,
+        605.5,
+        352.6484375,
+        617.0
+      ],
+      "size": 15,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Fasilitas belum dikonfirmasi.",
+      "bounds": [
+        24.0,
+        646.0,
+        225.0,
+        658.0
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Tanyakan akses, biaya, dan izin singgah kepada",
+      "bounds": [
+        24.0,
+        688.5,
+        358.0,
+        703.5
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "pengelola saat tiba.",
+      "bounds": [
+        24.0,
+        710.5,
+        162.0,
+        725.5
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Buka navigasi",
+      "bounds": [
+        162.1015625,
+        774.5,
+        274.1015625,
+        791.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#FFFFFF",
+      "background": "#006B3C"
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "text": "Mulai jeda",
+      "bounds": [
+        176.34375,
+        846.5,
+        259.84375,
+        863.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#006B3C",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Mockup statis • data contoh",
+      "bounds": [
+        127.66015625,
+        13.0,
+        284.16015625,
+        25.0
+      ],
+      "size": 12,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "09.41",
+      "bounds": [
+        24.0,
+        55.5,
+        57.5,
+        65.0
+      ],
+      "size": 13,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Kontribusi",
+      "bounds": [
+        72.0,
+        95.0,
+        192.0,
+        113.0
+      ],
+      "size": 23,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Sedang beristirahat",
+      "bounds": [
+        24.0,
+        146.0,
+        281.0,
+        172.5
+      ],
+      "size": 26,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "di sini?",
+      "bounds": [
+        24.0,
+        178.0,
+        113.5,
+        198.5
+      ],
+      "size": 26,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Ya, di sini",
+      "bounds": [
+        74.86328125,
+        241.5,
+        145.36328125,
+        255.0
+      ],
+      "size": 15,
+      "contrast": 5.903,
+      "foreground": "#006B3C",
+      "background": "#E8F5EC"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Menunggu order",
+      "bounds": [
+        227.81640625,
+        241.5,
+        348.31640625,
+        256.5
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Tempat pribadi",
+      "bounds": [
+        58.62109375,
+        301.5,
+        165.62109375,
+        316.5
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Lewati",
+      "bounds": [
+        277.24609375,
+        301.5,
+        322.74609375,
+        313.0
+      ],
+      "size": 15,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Nama tempat",
+      "bounds": [
+        24.0,
+        354.0,
+        128.0,
+        368.5
+      ],
+      "size": 15,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Warung Teduh",
+      "bounds": [
+        40.0,
+        398.0,
+        157.0,
+        415.0
+      ],
+      "size": 17,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Jenis tempat",
+      "bounds": [
+        22.5,
+        448.5,
+        119.0,
+        463.5
+      ],
+      "size": 15,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Warung / kedai",
+      "bounds": [
+        40.0,
+        493.0,
+        161.5,
+        510.0
+      ],
+      "size": 17,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Lokasi contoh",
+      "bounds": [
+        60.0,
+        542.0,
+        157.5,
+        553.0
+      ],
+      "size": 14,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Titik dapat dikoreksi",
+      "bounds": [
+        60.0,
+        565.5,
+        192.0,
+        579.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Ubah",
+      "bounds": [
+        324.25,
+        553.5,
+        364.25,
+        565.0
+      ],
+      "size": 15,
+      "contrast": 6.628,
+      "foreground": "#006B3C",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Fasilitas yang kamu ketahui",
+      "bounds": [
+        24.0,
+        602.5,
+        277.5,
+        620.5
+      ],
+      "size": 18,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Toilet",
+      "bounds": [
+        36.0,
+        643.0,
+        74.5,
+        654.0
+      ],
+      "size": 14,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Belum tahu",
+      "bounds": [
+        36.0,
+        670.5,
+        107.0,
+        680.0
+      ],
+      "size": 13,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Parkir",
+      "bounds": [
+        160.0,
+        643.0,
+        203.0,
+        654.0
+      ],
+      "size": 14,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Belum tahu",
+      "bounds": [
+        160.0,
+        670.5,
+        231.0,
+        680.0
+      ],
+      "size": 13,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Teduh",
+      "bounds": [
+        284.0,
+        643.0,
+        326.5,
+        654.0
+      ],
+      "size": 14,
+      "contrast": 11.736,
+      "foreground": "#143A2A",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Belum tahu",
+      "bounds": [
+        284.0,
+        670.5,
+        355.0,
+        680.0
+      ],
+      "size": 13,
+      "contrast": 6.108,
+      "foreground": "#496357",
+      "background": "#F4F8F4"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Saya mengizinkan publikasi",
+      "bounds": [
+        60.0,
+        717.5,
+        254.0,
+        732.5
+      ],
+      "size": 15,
+      "contrast": 12.587,
+      "foreground": "#143A2A",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "tempat umum ini, bukan lokasi pribadi.",
+      "bounds": [
+        60.0,
+        741.5,
+        318.5,
+        755.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Kandidat akan ditinjau, bukan langsung valid.",
+      "bounds": [
+        24.0,
+        779.5,
+        323.5,
+        793.5
+      ],
+      "size": 14,
+      "contrast": 6.551,
+      "foreground": "#496357",
+      "background": "#FFFFFF"
+    },
+    {
+      "screen": "05-kontribusi",
+      "text": "Kirim sebagai kandidat",
+      "bounds": [
+        113.3046875,
+        834.5,
+        298.8046875,
+        851.0
+      ],
+      "size": 16,
+      "contrast": 6.628,
+      "foreground": "#FFFFFF",
+      "background": "#006B3C"
+    }
+  ],
+  "board_text": [
+    {
+      "text": "SAHAYA",
+      "bounds": [
+        72,
+        73,
+        274,
+        112
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Dari persiapan kerja sampai kontribusi tempat rehat.",
+      "bounds": [
+        72,
+        142,
+        768,
+        170
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Mockup statis",
+      "bounds": [
+        1300,
+        76,
+        1475,
+        101
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Data contoh · usulan UI",
+      "bounds": [
+        1300,
+        114,
+        1532,
+        130
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "01  Personalisasi",
+      "bounds": [
+        72,
+        234,
+        311,
+        256
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Pilih ritme, area, dan pengingat.",
+      "bounds": [
+        72,
+        280,
+        358,
+        300
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "02  Persiapan",
+      "bounds": [
+        636,
+        234,
+        829,
+        263
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Cek persiapan sebelum mulai kerja.",
+      "bounds": [
+        636,
+        280,
+        954,
+        300
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "03  Sesi aktif",
+      "bounds": [
+        1200,
+        234,
+        1382,
+        256
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Lihat estimasi; evaluasi jeda saat berhenti.",
+      "bounds": [
+        1200,
+        280,
+        1576,
+        300
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "04  Tempat rehat",
+      "bounds": [
+        72,
+        1399,
+        316,
+        1428
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Temukan kandidat, bukan jaminan akses.",
+      "bounds": [
+        72,
+        1445,
+        440,
+        1465
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "05  Kontribusi",
+      "bounds": [
+        636,
+        1399,
+        836,
+        1421
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Bagikan tempat umum dengan izin.",
+      "bounds": [
+        636,
+        1445,
+        955,
+        1465
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Ruang untuk berhenti.",
+      "bounds": [
+        1200,
+        1412,
+        1609,
+        1448
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Bukan penilai lelah.",
+      "bounds": [
+        1200,
+        1466,
+        1556,
+        1502
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Satu fokus, satu langkah",
+      "bounds": [
+        1200,
+        1598,
+        1509,
+        1623
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "CTA utama besar, map ilustratif,",
+      "bounds": [
+        1200,
+        1640,
+        1496,
+        1660
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "dan panel putih yang mudah dipindai.",
+      "bounds": [
+        1200,
+        1672,
+        1558,
+        1692
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Jelas tentang ketidakpastian",
+      "bounds": [
+        1198,
+        1776,
+        1560,
+        1801
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Durasi bergerak adalah estimasi.",
+      "bounds": [
+        1200,
+        1818,
+        1508,
+        1838
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Tempat dan fasilitas belum dikonfirmasi.",
+      "bounds": [
+        1200,
+        1850,
+        1581,
+        1870
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Dirancang untuk saat berhenti",
+      "bounds": [
+        1200,
+        1954,
+        1585,
+        1979
+      ],
+      "contrast": 11.736
+    },
+    {
+      "text": "Tanpa kebutuhan interaksi saat melaju.",
+      "bounds": [
+        1200,
+        1996,
+        1569,
+        2016
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Tidak ada diagnosis atau skor kesehatan.",
+      "bounds": [
+        1200,
+        2028,
+        1586,
+        2048
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "412 × 892 · kanvas aplikasi Android",
+      "bounds": [
+        1200,
+        2224,
+        1527,
+        2244
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "PNG 2× + SVG vektor · 5 keadaan",
+      "bounds": [
+        1200,
+        2261,
+        1507,
+        2276
+      ],
+      "contrast": 6.108
+    },
+    {
+      "text": "Peta, POI, angka, waktu, jadwal, dan cuaca adalah ilustrasi. Tidak ada layanan lokasi atau pemantauan yang berjalan.",
+      "bounds": [
+        72,
+        2556,
+        1115,
+        2576
+      ],
+      "contrast": 6.108
+    }
+  ],
+  "flow_groups": [
+    {
+      "screen": "01-personalisasi",
+      "label": "Pembuka",
+      "start": 141,
+      "end": 201
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Hari kerja",
+      "start": 215,
+      "end": 354
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Rentang jam",
+      "start": 370,
+      "end": 460
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Area",
+      "start": 477,
+      "end": 595
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Pengingat",
+      "start": 612,
+      "end": 755
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Lanjut",
+      "start": 778,
+      "end": 868
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Pembuka",
+      "start": 142,
+      "end": 201
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Jadwal",
+      "start": 219,
+      "end": 301
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Cuaca ilustrasi",
+      "start": 317,
+      "end": 403
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Daftar persiapan",
+      "start": 426,
+      "end": 596
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Izin dan status",
+      "start": 624,
+      "end": 708
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Pengingat aman",
+      "start": 734,
+      "end": 780
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Mulai kerja",
+      "start": 812,
+      "end": 868
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Status sesi",
+      "start": 486,
+      "end": 544
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Durasi terpisah",
+      "start": 560,
+      "end": 643
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Ajakan evaluasi",
+      "start": 663,
+      "end": 740
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Aksi saat berhenti",
+      "start": 758,
+      "end": 886
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Kandidat tempat",
+      "start": 423,
+      "end": 535
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Atribut belum dikonfirmasi",
+      "start": 556,
+      "end": 665
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Akses dan izin",
+      "start": 682,
+      "end": 728
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Aksi opsional",
+      "start": 752,
+      "end": 880
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Konteks saat berhenti",
+      "start": 141,
+      "end": 204
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Pilihan atau lewati",
+      "start": 222,
+      "end": 330
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Nama tempat",
+      "start": 349,
+      "end": 428
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Jenis tempat",
+      "start": 444,
+      "end": 523
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Lokasi dapat dikoreksi",
+      "start": 535,
+      "end": 583
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Fasilitas diketahui atau tidak",
+      "start": 598,
+      "end": 692
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Izin berbagi tempat umum",
+      "start": 704,
+      "end": 760
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Kirim kandidat",
+      "start": 778,
+      "end": 868
+    }
+  ],
+  "targets": [
+    {
+      "screen": "01-personalisasi",
+      "label": "Lewati",
+      "bounds": [
+        324,
+        84,
+        388,
+        132
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Sen",
+      "bounds": [
+        24,
+        250,
+        108,
+        298
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Sel",
+      "bounds": [
+        116,
+        250,
+        200,
+        298
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Rab",
+      "bounds": [
+        208,
+        250,
+        292,
+        298
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Kam",
+      "bounds": [
+        300,
+        250,
+        384,
+        298
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Jum",
+      "bounds": [
+        24,
+        306,
+        108,
+        354
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Sab",
+      "bounds": [
+        116,
+        306,
+        200,
+        354
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Min",
+      "bounds": [
+        208,
+        306,
+        292,
+        354
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Mulai",
+      "bounds": [
+        24,
+        404,
+        196,
+        460
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Selesai",
+      "bounds": [
+        216,
+        404,
+        388,
+        460
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Area kerja",
+      "bounds": [
+        24,
+        511,
+        388,
+        567
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Saat waktunya mempertimbangkan jeda",
+      "bounds": [
+        24,
+        647,
+        388,
+        695
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Tanpa pengingat",
+      "bounds": [
+        24,
+        707,
+        388,
+        755
+      ]
+    },
+    {
+      "screen": "01-personalisasi",
+      "label": "Lanjut",
+      "bounds": [
+        24,
+        812,
+        388,
+        868
+      ]
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Pengingat",
+      "bounds": [
+        340,
+        84,
+        388,
+        132
+      ]
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Jas hujan",
+      "bounds": [
+        24,
+        466,
+        388,
+        522
+      ]
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Botol minum",
+      "bounds": [
+        24,
+        534,
+        388,
+        590
+      ]
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Atur izin dan status",
+      "bounds": [
+        24,
+        624,
+        388,
+        708
+      ]
+    },
+    {
+      "screen": "02-persiapan",
+      "label": "Mulai kerja",
+      "bounds": [
+        24,
+        812,
+        388,
+        868
+      ]
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Kontrol peta locate",
+      "bounds": [
+        340,
+        264,
+        388,
+        312
+      ]
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Kontrol peta layers",
+      "bounds": [
+        340,
+        324,
+        388,
+        372
+      ]
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Cari tempat rehat",
+      "bounds": [
+        24,
+        758,
+        388,
+        814
+      ]
+    },
+    {
+      "screen": "03-sesi-aktif",
+      "label": "Selesai kerja",
+      "bounds": [
+        24,
+        830,
+        388,
+        886
+      ]
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Kembali",
+      "bounds": [
+        24,
+        84,
+        72,
+        132
+      ]
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Kontrol peta locate",
+      "bounds": [
+        340,
+        244,
+        388,
+        292
+      ]
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Kontrol peta layers",
+      "bounds": [
+        340,
+        304,
+        388,
+        352
+      ]
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Buka navigasi",
+      "bounds": [
+        24,
+        752,
+        388,
+        808
+      ]
+    },
+    {
+      "screen": "04-tempat-rehat",
+      "label": "Mulai jeda",
+      "bounds": [
+        24,
+        824,
+        388,
+        880
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Kembali",
+      "bounds": [
+        16,
+        82,
+        64,
+        130
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Ya, di sini",
+      "bounds": [
+        24,
+        222,
+        176,
+        270
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Menunggu order",
+      "bounds": [
+        188,
+        222,
+        388,
+        270
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Tempat pribadi",
+      "bounds": [
+        24,
+        282,
+        200,
+        330
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Lewati",
+      "bounds": [
+        212,
+        282,
+        388,
+        330
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Nama tempat",
+      "bounds": [
+        24,
+        380,
+        388,
+        428
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Jenis tempat",
+      "bounds": [
+        24,
+        475,
+        388,
+        523
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Ubah lokasi",
+      "bounds": [
+        316,
+        535,
+        388,
+        583
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Toilet belum tahu",
+      "bounds": [
+        24,
+        632,
+        140,
+        692
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Parkir belum tahu",
+      "bounds": [
+        148,
+        632,
+        264,
+        692
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Teduh belum tahu",
+      "bounds": [
+        272,
+        632,
+        388,
+        692
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Persetujuan publikasi tempat umum",
+      "bounds": [
+        24,
+        704,
+        388,
+        760
+      ]
+    },
+    {
+      "screen": "05-kontribusi",
+      "label": "Kirim sebagai kandidat",
+      "bounds": [
+        24,
+        812,
+        388,
+        868
+      ]
+    }
+  ]
+}

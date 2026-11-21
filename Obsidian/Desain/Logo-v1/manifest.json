@@ -1,0 +1,24 @@
+{
+  "status": "DRAFT_FOR_REVIEW",
+  "author": "Hermes",
+  "concept": "front-facing helmet and orange sparkle",
+  "font": {
+    "name": "Noto Sans ExtraBold",
+    "sha256": "b0d459b012f378d192af7cf8fcc577d78fe96a6a8399946c44f683c860a17023"
+  },
+  "assets": {
+    "sahaya-app-icon-preview.png": "858539ff5e539c4af1f5d9283f906a52242018119191e91dc2bd5b0bf45def4b",
+    "sahaya-app-icon-preview.svg": "048ec249a7099ab0a6eb17c9c3573f70084afca60917ae41db16d7014681840d",
+    "sahaya-icon-monochrome.png": "bef2976e5bd5c73cfbb69caa082666fdbbe429320c9b17a8a4afc614450702f4",
+    "sahaya-icon-monochrome.svg": "0905dc0c93455d6b313ede46b2274025cc8dc1042942d43c405798b68e477e61",
+    "sahaya-icon.png": "3237a17bc9b8b5ac25d781106a5d556813811e05bb034f1588babf10c16ac96e",
+    "sahaya-icon.svg": "0c6d70d1300e40e5503eb8de4e660f94de0463be3e6326c3e8a41e8eadec94da",
+    "sahaya-logo-horizontal.png": "d34f4f84761a20599d031613ef6ad9ba139030a71eada55579a59cbba7114c9f",
+    "sahaya-logo-horizontal.svg": "119d836a9a0963ad326c46387b0ffd395625ac899d54e4a9517308b2e175cb0e",
+    "sahaya-logo-review-board.png": "3f1fea116017f429238c51f2815a69592429fe262ea3cedabc9bb16d48c53bdd",
+    "sahaya-logo-review-board.svg": "1cce8b73b2b93baabe575003d7c24b4547618b4329801189ac03624a2d258f46"
+  },
+  "deterministic_rerender": true,
+  "android_integrated": false,
+  "trademark_clearance_checked": false
+}

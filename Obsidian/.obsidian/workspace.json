@@ -1,0 +1,213 @@
+{
+  "main": {
+    "id": "62ec5c859a56579d",
+    "type": "split",
+    "children": [
+      {
+        "id": "0c50d40c475b3374",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "02232a522c60a549",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Graph view"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "6079c537a431ba5a",
+    "type": "split",
+    "children": [
+      {
+        "id": "550c25a83141cffd",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "bb38ad61ff6aafcf",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Files"
+            }
+          },
+          {
+            "id": "37a57852b2d01cc6",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Search"
+            }
+          },
+          {
+            "id": "d978c71e7c5b9546",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "Bookmarks"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "698d9df0a354c11d",
+    "type": "split",
+    "children": [
+      {
+        "id": "4e72b360bd8cc428",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "7938eba5796022ab",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "00 SAHAYA.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Backlinks"
+            }
+          },
+          {
+            "id": "57e99c92243d10f0",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "00 SAHAYA.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Outgoing links"
+            }
+          },
+          {
+            "id": "046336ba5d2064ed",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Tags"
+            }
+          },
+          {
+            "id": "235d345b5ee8e076",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "All properties"
+            }
+          },
+          {
+            "id": "d6eb2d12666e3ad9",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "00 SAHAYA.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Outline"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Open quick switcher": false,
+      "graph:Open graph view": false,
+      "canvas:Create new canvas": false,
+      "daily-notes:Open today's daily note": false,
+      "templates:Insert template": false,
+      "command-palette:Open command palette": false,
+      "bases:Create new base": false
+    }
+  },
+  "active": "02232a522c60a549",
+  "lastOpenFiles": [
+    "05 Keperluan Lomba.md",
+    "04 Rencana Kerja.md",
+    "03 Stack dan Data.md",
+    "02 Alur dan UX.md",
+    "01 Produk dan MVP.md",
+    "00 SAHAYA.md",
+    "Desain/Logo-v1/sahaya-logo-review-board.svg",
+    "Desain/Logo-v1/sahaya-logo-review-board.png",
+    "Desain/Logo-v1/sahaya-logo-horizontal.svg",
+    "Desain/Logo-v1/sahaya-logo-horizontal.png",
+    "Desain/Logo-v1/sahaya-icon-monochrome.svg",
+    "Desain/Logo-v1/sahaya-icon-monochrome.png",
+    "Desain/Logo-v1/sahaya-icon.svg",
+    "Desain/Logo-v1/sahaya-icon.png",
+    "Desain/Logo-v1/sahaya-app-icon-preview.png",
+    "Desain/Logo-v1/README.md",
+    "Desain/Referensi/02-Grab.png",
+    "Desain/Identitas Visual.md",
+    "Desain/Logo-v1/sahaya-logo-draft-v1.zip",
+    "Desain/Logo-v1/manifest.json",
+    "Desain/Logo-v1",
+    "Lampiran/SEVENT X - Software Development Rulebook.pdf",
+    "Desain"
+  ]
+}

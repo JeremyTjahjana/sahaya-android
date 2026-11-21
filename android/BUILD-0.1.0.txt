@@ -1,0 +1,8 @@
+[SAHAYA] APK uji Android 0.1.0
+Unduh: https://sahaya-test-download.vercel.app/
+File: sahaya-0.1.0-test.apk (10347597 byte)
+SHA-256: 567a6364b0260b67a883bf0120d612abe5eec9445cc6c74ede2787dec91b2834
+Min Android: 8.0 (API 26), APK debug bertanda tangan.
+4 unit test lulus. Lint: 0 error, 6 warning. Emulator Android 16: instal dan buka, simpan/pulihkan jadwal, timer berhenti saat rehat, lanjut dan selesaikan sesi, hasil tersimpan setelah buka ulang.
+Halaman dan APK HTTP 200 tanpa login; hash APK unduhan cocok dengan hasil build. Belum diuji di HP fisik.
+Ini checkpoint lokal, bukan MVP lengkap: Maps, tracking otomatis, notifikasi, feed dan komunitas belum aktif.

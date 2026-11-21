@@ -1,0 +1,221 @@
+{
+  "main": {
+    "id": "62ec5c859a56579d",
+    "type": "split",
+    "children": [
+      {
+        "id": "0c50d40c475b3374",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "02232a522c60a549",
+            "type": "leaf",
+            "state": {
+              "type": "image",
+              "state": {
+                "file": "Desain/Aset/referensi-gojek.png"
+              },
+              "icon": "lucide-image",
+              "title": "referensi-gojek"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "6079c537a431ba5a",
+    "type": "split",
+    "children": [
+      {
+        "id": "550c25a83141cffd",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "bb38ad61ff6aafcf",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Files"
+            }
+          },
+          {
+            "id": "37a57852b2d01cc6",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Search"
+            }
+          },
+          {
+            "id": "d978c71e7c5b9546",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "Bookmarks"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "698d9df0a354c11d",
+    "type": "split",
+    "children": [
+      {
+        "id": "4e72b360bd8cc428",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "7938eba5796022ab",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "Desain/Aset/referensi-gojek.png",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Backlinks"
+            }
+          },
+          {
+            "id": "57e99c92243d10f0",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "Desain/Aset/referensi-gojek.png",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Outgoing links"
+            }
+          },
+          {
+            "id": "046336ba5d2064ed",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Tags"
+            }
+          },
+          {
+            "id": "235d345b5ee8e076",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "All properties"
+            }
+          },
+          {
+            "id": "d6eb2d12666e3ad9",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "Desain/Aset/referensi-gojek.png",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Outline"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Open quick switcher": false,
+      "graph:Open graph view": false,
+      "canvas:Create new canvas": false,
+      "daily-notes:Open today's daily note": false,
+      "templates:Insert template": false,
+      "command-palette:Open command palette": false,
+      "bases:Create new base": false
+    }
+  },
+  "active": "02232a522c60a549",
+  "lastOpenFiles": [
+    "Desain/Aset/05-kontribusi.svg",
+    "Desain/Aset/05-kontribusi.png",
+    "Desain/Aset/04-tempat-rehat.png",
+    "Desain/Aset/03-sesi-aktif.svg",
+    "Desain/Aset/03-sesi-aktif.png",
+    "Desain/Aset/02-persiapan.svg",
+    "Desain/Aset/02-persiapan.png",
+    "Desain/Aset/01-personalisasi.svg",
+    "Desain/Aset/01-personalisasi.png",
+    "Desain/Aset/00-ringkasan-ui.png",
+    "04 Deadline.md",
+    "03 Checklist Keperluan.md",
+    "02 Tema dan Ide.md",
+    "01 Guidebook.md",
+    "00 Mulai di Sini.md",
+    "07 SAHAYA - Evaluasi Ide.md",
+    "06 SAHAYA - MVP dan Validasi.md",
+    "05 SAHAYA - Brief Tim.md",
+    "Desain/determinism.json",
+    "Desain/visual-review.json",
+    "Desain/scripts/verify_reproducibility.py",
+    "Desain/01 Desain UI.md",
+    "Desain/manifest.json",
+    "Desain/validation.json",
+    "Desain/Aset/referensi-gojek.png",
+    "Desain/Aset",
+    "Desain/scripts/render_sahaya.py",
+    "Desain/scripts",
+    "Desain"
+  ]
+}

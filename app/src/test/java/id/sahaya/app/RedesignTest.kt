@@ -24,9 +24,4 @@ class RedesignTest {
         assertTrue(draft.canAdvance(3))
         assertEquals(2, draft.toggleApp(1).apps)
     }
-    @Test fun relevantNewsIsExplicitAndCanBeOff() {
-        assertNull(localHeadline(false, "Kota Bogor"))
-        assertNull(localHeadline(true, "Bandung"))
-        assertNotNull(localHeadline(true, "Kota Bogor"))
-    }
 }

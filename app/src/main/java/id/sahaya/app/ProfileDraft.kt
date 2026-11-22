@@ -15,5 +15,3 @@ data class ProfileDraft(
     fun toggleApp(bit: Int): ProfileDraft = copy(apps = apps xor bit)
 }
 private fun clock(value: String) = runCatching { java.time.LocalTime.parse(value) }.getOrNull()
-fun localHeadline(enabled: Boolean, area: String): String? =
-    "Perbaikan jalan di Pajajaran".takeIf { enabled && area.trim().equals("Kota Bogor", ignoreCase = true) }

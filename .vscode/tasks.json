@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Android: Jalankan di emulator",
+      "type": "process",
+      "command": "bash",
+      "args": ["scripts/run-emulator.sh"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "Android: GPS simulasi Kota Bogor",
+      "type": "process",
+      "command": "bash",
+      "args": ["-c", "exec \"${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/bquote-toolchain/android-sdk}}/platform-tools/adb\" -e emu geo fix 106.8060 -6.5971"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    }
+  ]
+}

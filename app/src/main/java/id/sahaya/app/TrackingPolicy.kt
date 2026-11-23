@@ -5,6 +5,8 @@ import java.time.Instant
 internal const val TRACKING_ENABLED = "tracking_enabled"
 internal const val TRACKING_PAUSED = "tracking_paused"
 
+internal fun recordingSelected(enabled: Boolean, paused: Boolean) = enabled && !paused
+
 internal enum class StartOrigin { VehicleEvent, Visible }
 internal enum class StartDecision { Blocked, AskForTap, Start }
 internal data class StartFacts(

@@ -42,7 +42,6 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     val scope=rememberCoroutineScope()
     val sim by DevSimulation.state.collectAsState()
     val tracking by DriveTracking.status.collectAsState()
-    val active=tracking in listOf(TrackingStatus.Ready,TrackingStatus.Waiting)
     var enabled by remember { mutableStateOf(prefs.getBoolean(TRACKING_ENABLED,false)) }
     var paused by remember { mutableStateOf(prefs.getBoolean(TRACKING_PAUSED,false)) }
     var accessRevision by remember { mutableIntStateOf(0) }
@@ -139,26 +138,26 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                 }
                 TripPill("Riwayat", 7) { history=true }
             }
+            if (sim.enabled) DevKinerjaControls(Modifier.align(Alignment.CenterEnd).padding(end=12.dp))
             if (mapError) TextButton(onClick={ attempt++; mapError=false; mapReady=false }, modifier=Modifier.align(Alignment.Center).background(Color.White, CircleShape)) { Txt("Peta belum dimuat · Coba lagi", 12, true) }
             Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=36.dp),
                 shape=RoundedCornerShape(15.dp), color=Color.White, shadowElevation=5.dp) {
                 Column(Modifier.padding(13.dp)) {
-                    val isToday = today == currentDate.toString()
                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Txt(if (sim.enabled) "Simulasi · Contoh" else "Pencatatan Otomatis", 13, true)
                             if (!sim.enabled) Txt(when {
-                                !enabled -> "Nonaktif"
+                                !recordingSelected(enabled, paused) -> "Nonaktif"
                                 !hasGms -> "Google Play services tidak tersedia"
                                 !canNotify -> "Perlu izin notifikasi"
                                 !precise -> "Perlu izin lokasi presisi"
                                 !gpsEnabled -> "Aktifkan GPS perangkat"
                                 tracking == TrackingStatus.Ready -> "Aktif"
                                 tracking == TrackingStatus.Waiting -> "Menunggu GPS"
-                                else -> "Aktif"
+                                else -> "Menunggu GPS"
                             }, 11)
                         }
-                        if (!sim.enabled) Switch(checked=enabled, onCheckedChange={ value ->
+                        if (!sim.enabled) Switch(checked=recordingSelected(enabled, paused), onCheckedChange={ value ->
                             if (value) {
                                 TrackingStarter.setEnabled(context, true)
                                 requestAccess()

@@ -48,7 +48,8 @@ class PlacesMappingTest {
     }
     @Test fun keylessBuildDoesNotConstructMapOrClient() {
         val context=ApplicationProvider.getApplicationContext<Context>()
-        // Run this case only in the requested keyless build.
+        // This assertion belongs to the keyless variant, not the live Google QA build.
+        org.junit.Assume.assumeFalse(BuildConfig.PLACES_ENABLED)
         assertFalse(context.googleMapsReady()); assertNull(newPlacesClient(context))
     }
 }

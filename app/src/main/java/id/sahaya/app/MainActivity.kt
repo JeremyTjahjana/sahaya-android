@@ -104,8 +104,9 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         visible=true
         TrackingStarter.sync(this)
+        TrackingStarter.startVisible(this)
         ScheduleReminder.sync(this)
-        if (!DevSimulation.state.value.enabled) TripStore.scope.launch { runCatching { TripNotices.restore(this@MainActivity) } }
+        if (!DevSimulation.state.value.enabled && getSharedPreferences("work", MODE_PRIVATE).trackingAllowed()) TripStore.scope.launch { runCatching { TripNotices.restore(this@MainActivity) } }
         if (intent?.action==TrackingStarter.OPEN) { TrackingStarter.handleTap(this,intent); intent.action=null }
         ReminderEvents.setForeground(this, true)
     }
@@ -290,9 +291,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val context = LocalContext.current
     val extras = rememberPlaceExtras()
     val sim by DevSimulation.state.collectAsState()
-    var dev by rememberSaveable { mutableStateOf(false) }
     var contribution by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
-    LaunchedEffect(reminderOpen) { if (reminderOpen > 0) dev = false }
     var locationRequest by rememberSaveable { mutableIntStateOf(0) }
     var permissionDenied by remember { mutableStateOf(false) }
     val wantsLocation = !sim.enabled && tab in 0..3
@@ -312,7 +311,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
     val scope = rememberCoroutineScope()
     val nearby = remember { NearbyUiState(context.applicationContext, scope) }
-    var placesConsent by remember { mutableStateOf(prefs.getBoolean("places_consent", true)) }
+    var placesConsent by remember { mutableStateOf(prefs.getBoolean("places_consent", false)) }
     val setPlacesConsent: (Boolean) -> Unit = { placesConsent=it; prefs.edit().putBoolean("places_consent",it).apply() }
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var foreground by remember { mutableStateOf(false) }
@@ -325,8 +324,8 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         foreground=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         onDispose { lifecycle.removeObserver(observer); nearby.inputs(false,false,null) }
     }
-    LaunchedEffect(tab, foreground, placesConsent, position, sim.enabled, nearby.community) {
-        nearby.inputs(foreground && (tab==0 || tab==3) && !sim.enabled && !nearby.community,placesConsent,position.location)
+    LaunchedEffect(foreground, placesConsent, position, sim.enabled, nearby.community, wantsLocation) {
+        nearby.inputs(foreground && wantsLocation && !nearby.community,placesConsent && !sim.enabled,position.location)
     }
     val shown=visiblePlaces(nearby,places?.getOrNull().orEmpty(),extras,
         if (sim.enabled) sim.latitude else position.location?.latitude ?: BOGOR_LAT,
@@ -344,7 +343,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
     val air by produceState<Result<AirReading>?>(null, refresh, sim.enabled) {
         value = null
-        value = if (sim.enabled || BuildConfig.AIR_ENDPOINT.isBlank()) null else conditionsResult { loadAirReading(BOGOR_LAT, BOGOR_LON) }
+        value = if (sim.enabled) null else conditionsResult { loadAirReading() }
     }
     val fuel by produceState<Result<FuelPrices>?>(null, refresh, sim.enabled) {
         value = null
@@ -362,14 +361,18 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                     }
                     1 -> Conditions(weather, air, fuel) { refresh++ }
                     2 -> Performance(prefs, onInfo, position.location)
-                    3 -> Maps(position, locationRequest, permissionDenied, nearby, shown, extras, sim, placesConsent,
+                    3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, sim, placesConsent,
                         { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace)
-                    4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) }) { dev = true }
+                    4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) })
                 }
                 if (tab != 2) Gap(12)
             }
         }
+        val restPlaces = if (sim.enabled) PlaceCategory.entries.flatMap { nearbyPlaces(demoPlaces, it, sim.latitude, sim.longitude).places }
+            else shown
+        val recommendations = restPlaces.filter { it.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && it.meters <= 5_000 }.sortedBy { it.meters }.take(3)
         ReminderStrip(onPlaces = { nearby.restOnly=true; if (position.location==null) locationRequest++; nearby.restSuggestions(); navigate(3) },
+            suggestions = recommendations, onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
             onPause = { if (!sim.enabled) context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
         if (tab == 0 && !sim.enabled) {
             val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }
@@ -399,7 +402,6 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
     editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,sim.enabled) { editingCommunity=null } }
     DevNoticePreview()
-    if (dev) DevTools { dev = false }
     contribution?.let { (lat, lon, simulated) ->
         PlaceContributionDialog(extras, null, lat, lon, simulated) { contribution = null }
     }
@@ -433,7 +435,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     Gap(12)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         HomeMetric("Cuaca", weatherNow?.let { "${it.temperature}°C" }, weatherNow?.description, R.drawable.v3_weather, Modifier.weight(1f)) { nav(1) }
-        HomeMetric("Polusi Udara", reading?.let { "AQI ${it.aqi}" }, reading?.category, R.drawable.v3_air, Modifier.weight(1f)) { nav(1) }
+        HomeMetric("Polusi Udara", reading?.let { "${it.pm25.toInt()}" }, reading?.let { "µg/m³ · PM2.5" }, R.drawable.v3_air, Modifier.weight(1f)) { nav(1) }
         val short = NumberFormat.getNumberInstance(indonesia).apply { maximumFractionDigits = 1 }
         HomeMetric("Harga BBM", if (prices.isEmpty()) null else "Rp${short.format(prices.min() / 1000.0)}–${short.format(prices.max() / 1000.0)}", if (prices.isEmpty()) null else "Ribu/L · Jabar", R.drawable.v3_fuel, Modifier.weight(1f)) { nav(1) }
     }
@@ -464,14 +466,13 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White) { Column(content = content) }
 }
 
-@Composable private fun HomeMetric(title: String, value: String?, note: String?, art: Int, modifier: Modifier, showAirSource: Boolean = false, open: () -> Unit) {
+@Composable private fun HomeMetric(title: String, value: String?, note: String?, art: Int, modifier: Modifier, open: () -> Unit) {
     ReferenceCard(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = open)) {
         Column(Modifier.padding(8.dp)) {
             Txt(title, 12, true)
             Art(art, Modifier.size(29.dp).align(Alignment.End))
             Txt(value ?: "—", if (title == "Harga BBM") 15 else 18, true)
             Txt(note ?: "Belum tersedia", 10, color = Muted)
-            if (showAirSource) GoogleAirSource()
         }
     }
 }
@@ -501,7 +502,6 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
 @Composable private fun WeatherPair(weather: Result<BogorWeather>?, air: Result<AirReading>?) {
     val period = weather?.getOrNull()?.selected
     val reading = air?.getOrNull()
-    var showGuide by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Plate(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxHeight().padding(11.dp)) {
@@ -522,42 +522,14 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
                 ConditionsCardTitle("Kualitas udara", R.drawable.v3_air)
                 Gap(6)
                 if (reading != null) {
-                    Txt("AQI ${reading.aqi}", 22, true)
-                    Txt(reading.category, 12, true)
-                    GoogleAirSource()
-                    Txt("${reading.measuredAt.format(forecastTime)} WIB", 10, color = Muted)
-                } else Txt(if (air == null) "Memuat kualitas udara…" else "Kualitas udara belum tersedia", 11, true)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showGuide = true }, contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Txt("Sumber data", 12, true, Deep)
-                }
+                    Txt("${reading.pm25.toInt()} µg/m³", 20, true)
+                    Txt("PM2.5 · Estimasi wilayah", 11, true)
+                    Gap(5)
+                    Txt("CAMS ENSEMBLE · Open-Meteo", 11, color = Muted)
+                } else Txt(if (air == null) "—" else "Belum tersedia", 11, true)
             }
         }
     }
-    if (showGuide) AlertDialog(
-        onDismissRequest = { showGuide = false },
-        title = { Txt("Panduan kualitas udara", 19, true) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Txt("Pusat Kota Bogor · Universal Air Quality Index", 13, true)
-                if (reading != null) {
-                    Txt("AQI ${reading.aqi} · ${reading.category}", 13, true)
-                    Txt("${reading.measuredAt.format(forecastTime)} WIB", 11, color = Muted)
-                    Gap(8)
-                }
-                if (reading != null) GoogleAirSource()
-                Txt("Data untuk pusat kota, bukan bacaan dari posisi GPS kamu. SAHAYA tidak mengirim lokasi driver untuk kartu ini.", 12)
-
-            }
-        },
-        confirmButton = { TextButton(onClick = { showGuide = false }) { Txt("Tutup", 13, true, Deep) } }
-    )
-}
-
-@Composable private fun GoogleAirSource() {
-    Text("Google Maps", fontSize = 12.sp, fontWeight = FontWeight.Normal, color = Color(0xFF1F1F1F), maxLines = 1)
-    Txt("Source: Includes air quality data from Google", 10, color = Muted)
 }
 
 @Composable private fun ConditionsCardTitle(title: String, art: Int) {
@@ -627,7 +599,7 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
             }
         }
     }
-    TextButton(onClick = refresh, enabled = weather != null && air != null && fuel != null) { Txt("Perbarui data", 12, true, Deep) }
+    TextButton(onClick = refresh, enabled = weather != null && fuel != null) { Txt("Perbarui data", 12, true, Deep) }
 }
 
 @Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?) {
@@ -686,7 +658,7 @@ private fun openNotificationSettings(context: android.content.Context) {
 }
 
 @Composable private fun Maps(
-    position: MapLocationState, locationRequest: Int, permissionDenied: Boolean,
+    position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
     nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore, sim: SimulationState,
     consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit
 ) {
@@ -696,12 +668,13 @@ private fun openNotificationSettings(context: android.content.Context) {
         Txt(if (sim.enabled) "Maps · Simulasi" else "Maps",27,true)
         Gap(8)
         Box(Modifier.fillMaxWidth().weight(1f).heightIn(min=200.dp).clip(RoundedCornerShape(17.dp)).background(Pale)) {
-            key(attempt) {
+            if (sim.enabled || position.location != null) key(attempt) {
                 SahayaGoogleMap(0, { failed=false }, { failed=true }, shown,selectPlace,Modifier.fillMaxSize(),
-                    location=position.location.takeUnless { sim.enabled },locateRequest=locationRequest,
+                    location=position.location.takeUnless { sim.enabled },
                     simulatedPosition=if (sim.enabled) sim.latitude to sim.longitude else null)
             }
-            if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
+            if (!sim.enabled && position.location == null) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
+            else if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
         }
         Gap(8)
         Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState())) {
@@ -718,7 +691,7 @@ internal fun distanceLabel(meters: Double): String {
 }
 
 @Composable private fun Settings(p: ProfileDraft, prefs: SharedPreferences, edit: (Int) -> Unit, info: (String) -> Unit,
-    placesConsent: Boolean, revokePlacesConsent: () -> Unit, openDev: () -> Unit) {
+    placesConsent: Boolean, revokePlacesConsent: () -> Unit) {
     val apps = appsOptions.filterIndexed { index, _ -> p.apps and (1 shl index) != 0 }
     val workDays = days.filterIndexed { index, _ -> p.days and (1 shl index) != 0 }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -744,7 +717,7 @@ internal fun distanceLabel(meters: Double): String {
         ReminderSetting(prefs)
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
-    DevSetting(openDev)
+    DevSetting()
     detail?.let { name ->
         AlertDialog(onDismissRequest = { detail = null }, title = { Txt(name, 20, true) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {

@@ -218,8 +218,8 @@ internal class DriveTracking : Service() {
     private fun notification(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Catat rute lokal",NotificationManager.IMPORTANCE_LOW))
         fun action(label: String, action: String)=Notification.Action.Builder(null,label,PendingIntent.getService(this,action.hashCode(),Intent(this,DriveTracking::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
-        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.sahaya_mark).setContentTitle("SAHAYA mencatat rute di HP")
+        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.sahaya_notification).setContentTitle("SAHAYA mencatat rute di HP")
             .setContentText("Pelacakan GPS aktif · Riwayat 7 hari WIB").setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(sahayaPendingIntent(this,71)).addAction(action("Jeda",PAUSE)).addAction(action("Nonaktifkan",STOP)).build()
+            .setContentIntent(sahayaPendingIntent(this,71)).addAction(action("Nonaktifkan",STOP)).build()
     }
 }

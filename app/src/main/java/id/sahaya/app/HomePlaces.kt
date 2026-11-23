@@ -59,7 +59,6 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
     val local = simulated || state.community
     var categoryMenu by remember { mutableStateOf(false) }
     var orderMenu by remember { mutableStateOf(false) }
-    var sourceMenu by remember { mutableStateOf(false) }
     Txt(if (simulated) "Tempat · Simulasi" else "Tempat Terdekat", 18, true)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box {
@@ -77,6 +76,15 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
         }
     }
 
+    if (!local && !consent) {
+        var ask by remember { mutableStateOf(false) }
+        TextButton(onClick={ ask=true }) { Txt("Izinkan pencarian Google", 13, true) }
+        if (ask) AlertDialog(onDismissRequest={ask=false}, title={Txt("Tempat terdekat",18,true)},
+            text={Txt("Google menerima lokasi yang dibulatkan untuk mencari tempat. Rute kerja tidak dikirim.")},
+            confirmButton={TextButton(onClick={ask=false; setConsent(true)}) { Txt("Izinkan",13,true) }},
+            dismissButton={TextButton(onClick={ask=false}) { Txt("Batal",13) }})
+    }
+    if (!local && consent && results.any { it.google != null }) GoogleMapsCredit()
     if (!local && consent && results.isEmpty() && state.status.label.isNotEmpty()) {
         Txt(state.status.label, 12)
         if (state.status == NearbyStatus.NetworkError || state.status == NearbyStatus.Empty) Row {
@@ -121,7 +129,12 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
                     }
                     else Txt(entry?.review ?: result.place.category.label, 11, max = 1)
                     Txt(result.google?.let { googlePriceLabel(it) } ?: priceLabel(extras,result.place), 12, true, Color(0xFF11663B))
-                    Txt(distanceLabel(result.meters), 10)
+                    Txt(distanceLabel(result.meters), 11)
+                    if (googlePicture != null && metadata != null) GooglePhotoCredits(metadata)
+                    result.google?.attributions.orEmpty().forEach { attribution ->
+                        AndroidView(factory = { TextView(it).apply { textSize = 11f; movementMethod = LinkMovementMethod.getInstance() } },
+                            update = { it.text = Html.fromHtml(attribution, Html.FROM_HTML_MODE_COMPACT) })
+                    }
                 }
             }
         }

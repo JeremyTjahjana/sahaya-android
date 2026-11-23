@@ -6,14 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.util.UUID
@@ -91,6 +87,13 @@ internal object ReminderEvents {
         remove(context) { it.id==id }
     }
 
+    fun testRest(context: Context) {
+        if (!DevSimulation.state.value.enabled || !DevSimulation.isAvailable(context)) return
+        remove(context) { it.simulated && it.kind == ReminderKind.Work }
+        onSimulatedWork(context, WORK_THRESHOLD_MILLIS)
+        events.value.firstOrNull { it.simulated && it.kind == ReminderKind.Work }?.let { post(context,it) }
+    }
+
     fun onSimulatedWork(context: Context, durationMillis: Long) {
         if (DevSimulation.isAvailable(context)) onWork(context, durationMillis, true)
     }
@@ -140,7 +143,7 @@ internal object ReminderEvents {
         val text = "${durationClock(item.durationMillis)} · ${item.kind.question}"
         try {
             manager.notify(item.slot, Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.sahaya_mark)
+                .setSmallIcon(R.drawable.sahaya_notification)
                 .setContentTitle(item.title)
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
@@ -159,34 +162,25 @@ internal object ReminderEvents {
 
 /** Place above bottom navigation. Contributions are handed to the host only after a tap. */
 @Composable
-internal fun ReminderStrip(onPlaces: ()->Unit, onPause: ()->Unit, onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit) {
+internal fun ReminderStrip(onPlaces: ()->Unit, suggestions: List<PlaceDistance>, onChoose: (PlaceDistance)->Unit, onPause: ()->Unit, onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit) {
     val context = LocalContext.current
     val pending by ReminderEvents.pending.collectAsState()
     val item = pending.firstOrNull() ?: return
     val dismiss = { ReminderEvents.dismiss(context, item.id) }
+    if (item.kind == ReminderKind.Work) {
+        RestSheet(item, suggestions, onChoose, onPlaces, onPause, dismiss)
+        return
+    }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(if (item.kind == ReminderKind.Work) R.drawable.v3_rest else R.drawable.v3_area),
-                contentDescription = null, modifier = Modifier.size(64.dp))
             Text(item.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-            Text(durationClock(item.durationMillis), style = MaterialTheme.typography.labelLarge)
-            Text(item.kind.question, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            if (item.kind == ReminderKind.Work) TextButton(onClick={ dismiss(); onPlaces() }) { Text("Lihat tempat") }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(dismiss, modifier = Modifier.weight(1f)) {
-                    Text(if (item.kind == ReminderKind.Work) "Lanjut bekerja" else "Lewati", textAlign = TextAlign.Center)
-                }
-                Button(onClick = {
-                    dismiss()
-                    if (item.kind == ReminderKind.Work) onPause()
-                    if (item.kind == ReminderKind.Stop && item.latitude != null && item.longitude != null) {
-                        onContribute(item.latitude, item.longitude, item.simulated)
-                    }
-                }, modifier = Modifier.weight(1f)) {
-                    Text(if (item.kind == ReminderKind.Work) "Saya mau istirahat" else "Bagikan tempat", textAlign = TextAlign.Center)
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(dismiss) { Text("Lewati") }
+                TextButton(onClick = { dismiss(); onPlaces() }) { Text("Tempat rehat") }
+                if (item.latitude != null && item.longitude != null) TextButton(onClick = {
+                    dismiss(); onContribute(item.latitude, item.longitude, item.simulated)
+                }) { Text("Bagikan") }
             }
         }
     }

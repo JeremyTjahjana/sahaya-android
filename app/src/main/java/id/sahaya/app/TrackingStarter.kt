@@ -21,7 +21,7 @@ internal fun Context.isLocationEnabled(): Boolean = getSystemService(LocationMan
 internal fun Context.hasActivityPermission()=Build.VERSION.SDK_INT<29 || ContextCompat.checkSelfPermission(this,Manifest.permission.ACTIVITY_RECOGNITION)==PackageManager.PERMISSION_GRANTED
 internal fun Context.hasBackgroundLocation()=Build.VERSION.SDK_INT<29 || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED
 internal fun Context.hasGms()=GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)==ConnectionResult.SUCCESS
-internal fun SharedPreferences.trackingAllowed() = getBoolean(TRACKING_ENABLED,false) && !getBoolean(TRACKING_PAUSED,false)
+internal fun SharedPreferences.trackingAllowed() = recordingSelected(getBoolean(TRACKING_ENABLED,false), getBoolean(TRACKING_PAUSED,false))
 internal fun SharedPreferences.shiftAt(at: Instant) = runCatching { profile().workSchedule().windowAt(at) }.getOrNull()
 
 internal fun trackingFacts(context: Context, origin: StartOrigin, age: Long? = null): StartFacts {
@@ -49,6 +49,11 @@ internal object TrackingStarter {
             .putBoolean(TRACKING_ENABLED,enabled).remove(TRACKING_PAUSED).apply()
         if (!enabled) stopCapture(context)
         ScheduleReminder.sync(context)
+    }
+
+    fun suspendForDev(context: Context) {
+        stopCapture(context)
+        sync(context)
     }
 
     fun pause(context: Context) {
@@ -119,7 +124,7 @@ internal object TrackingStarter {
         prefs.edit().putString(TOKEN,token).putLong(SHIFT,shift.start.toEpochMilli()).apply()
         val open=PendingIntent.getActivity(context,74,Intent(context,MainActivity::class.java).setAction(OPEN)
             .putExtra(TOKEN,token).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        try { manager.notify(74,Notification.Builder(context,FALLBACK).setSmallIcon(R.drawable.sahaya_mark)
+        try { manager.notify(74,Notification.Builder(context,FALLBACK).setSmallIcon(R.drawable.sahaya_notification)
             .setContentTitle("Shift dimulai · Mulai pelacakan")
             .setContentText("Ketuk untuk mulai mencatat rute di SAHAYA.")
             .setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setAutoCancel(true).build()) }

@@ -77,13 +77,19 @@ internal object DevSimulation {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         if (!isAvailable(context) || state.value.enabled == enabled) return
-        if (enabled && DriveTracking.status.value in listOf(TrackingStatus.Ready,TrackingStatus.Waiting)) return
         ticker?.cancel()
         pendingWork?.cancel(); waypoint?.cancel(); DevNoticeReceiver.cancel(context)
         generation=java.util.UUID.randomUUID().toString(); prepClaims.clear(); preview.value=null
         ReminderEvents.clearSimulated(context)
         mutableState.value = SimulationState(enabled = enabled, wall=java.time.Instant.parse("2026-11-22T23:29:00Z"))
-        if (!enabled) return
+        val notificationManager=context.getSystemService(android.app.NotificationManager::class.java)
+        notificationManager.cancel(94); notificationManager.cancel(95)
+        if (!enabled) {
+            TrackingStarter.sync(context)
+            TrackingStarter.startVisible(context)
+            return
+        }
+        TrackingStarter.suspendForDev(context)
         val app = context.applicationContext
         // Deliberately process-local: enough to test with Home, not force-stop or device sleep.
         ticker = scope.launch {
@@ -163,115 +169,6 @@ internal object DevSimulation {
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-internal fun DevTools(onClose: () -> Unit) {
-    val context = LocalContext.current
-    if (!DevSimulation.isAvailable(context)) return
-    val sim by DevSimulation.state.collectAsState()
-    var canNotify by remember { mutableStateOf(context.canNotify()) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        canNotify = context.canNotify()
-    }
-    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        canNotify = context.canNotify()
-    }
-
-    Dialog(onDismissRequest = onClose) {
-        Surface(shape = MaterialTheme.shapes.large) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Simulasi debug", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    Switch(sim.enabled, { DevSimulation.setEnabled(context, it) },
-                        modifier = Modifier.semantics { contentDescription = "Aktifkan simulasi" })
-                }
-                Text("Tidak memakai GPS asli atau menyimpan riwayat kerja.")
-                if (!canNotify) TextButton(onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
-                            Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        settings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                    }
-                }) { Text("Izinkan notifikasi Android") }
-                if (sim.enabled) {
-                    Text("Jam dinding WIB · ${sim.wall.atZone(TRIP_ZONE).toLocalDateTime()}")
-                    var wall by remember { mutableStateOf("2026-11-23T06:29") }
-                    androidx.compose.material3.OutlinedTextField(wall,{wall=it},label={Text("Tanggal/jam WIB: yyyy-MM-ddTHH:mm")})
-                    TextButton(onClick={DevSimulation.setWall(context,wall)}) { Text("Atur jam dinding") }
-                    Row { TextButton(onClick={DevSimulation.advanceWall(context,1)}){Text("Jam +1m")}; TextButton(onClick={DevSimulation.advanceWall(context,26)}){Text("Jam +26m")}; TextButton(onClick={DevSimulation.advanceWall(context,60)}){Text("Jam +1j")} }
-                    Text("Jam dan GPS tidak menambah waktu kerja.")
-                    var start by remember { mutableStateOf("07:00") }
-                    var end by remember { mutableStateOf("17:00") }
-                    var days by remember { mutableStateOf(31) }
-                    androidx.compose.material3.OutlinedTextField(start,{start=it},label={Text("Awal shift simulasi HH:mm")})
-                    androidx.compose.material3.OutlinedTextField(end,{end=it},label={Text("Akhir shift simulasi HH:mm")})
-                    androidx.compose.foundation.layout.FlowRow {
-                        listOf("Sen","Sel","Rab","Kam","Jum","Sab","Min").forEachIndexed { i,label ->
-                            TextButton(onClick={days=days xor (1 shl i)}) { Text(if (days and (1 shl i)!=0) "[$label]" else label) }
-                        }
-                    }
-                    TextButton(onClick={DevSimulation.setSchedule(context,start,end,days)}) { Text("Terapkan jadwal simulasi (RAM)") }
-
-                    Row { TextButton(onClick={DevSimulation.prepareWork(context)}){Text("Siapkan 2j 59m")}; TextButton(onClick={DevSimulation.advanceWork(context,60_000)}){Text("Kerja +1m")} }
-                    var lat by remember { mutableStateOf(sim.latitude.toString()) }
-                    var lon by remember { mutableStateOf(sim.longitude.toString()) }
-                    androidx.compose.material3.OutlinedTextField(lat,{lat=it},label={Text("Latitude simulasi")})
-                    androidx.compose.material3.OutlinedTextField(lon,{lon=it},label={Text("Longitude simulasi")})
-                    TextButton(onClick={ val a=lat.toDoubleOrNull(); val b=lon.toDoubleOrNull(); if(a!=null && b!=null) DevSimulation.setPosition(context,a,b) }){Text("Atur GPS")}
-                    Row { TextButton(onClick={DevSimulation.setPosition(context,-6.598,106.804)}){Text("Preset A")}; TextButton(onClick={DevSimulation.setPosition(context,-6.61,106.824)}){Text("Preset B")} }
-                    TextButton(onClick={DevSimulation.waypoints(context)}){Text("Gerak waypoint otomatis")}
-                    TextButton(onClick={DevNoticeReceiver.schedule(context)}){Text("Tes saat di luar app · 5 detik")}
-                    TextButton(onClick={DevSimulation.reset(context)}){Text("Reset skenario")}
-
-                    Text("Peta ilustrasi · Bogor")
-                    val palette = MaterialTheme.colorScheme
-                    Canvas(Modifier.fillMaxWidth().height(80.dp).background(palette.surfaceVariant)) {
-                        for (i in 1..4) {
-                            val x = i * size.width / 5
-                            val y = i * size.height / 5
-                            drawLine(palette.outlineVariant, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-                            drawLine(palette.outlineVariant, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
-                        }
-                        val x = ((sim.longitude - 106.78) / 0.05).toFloat().coerceIn(0.04f, 0.96f)
-                        val y = ((-6.57 - sim.latitude) / 0.05).toFloat().coerceIn(0.1f, 0.9f)
-                        drawCircle(palette.primary, 6.dp.toPx(), Offset(x * size.width, y * size.height))
-                    }
-                    Text(when {
-                        sim.moving -> "Bergerak"
-                        sim.stoppedAtMs == null -> "Belum bergerak"
-                        else -> "Berhenti · ${durationClock(sim.stoppedMs)} / 00:10:00"
-                    })
-                    SimulationJoystick(Modifier.align(Alignment.CenterHorizontally))
-                    Text("Geser joystick, lalu lepas untuk mulai menghitung waktu berhenti.")
-                    val canSkip = sim.stoppedAtMs != null && !sim.stopDue
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton({ DevSimulation.advanceStop(context, 300_000) }, enabled = canSkip,
-                            modifier = Modifier.weight(1f)) { Text("Berhenti +5 mnt") }
-                        OutlinedButton({ DevSimulation.prepareStopDemo(context) }, enabled = canSkip,
-                            modifier = Modifier.weight(1f)) { Text("Atur ke 9:55") }
-                    }
-                    Text("Kerja · ${durationClock(sim.workMs)} / ${durationClock(sim.workThresholdMs)}")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton({ DevSimulation.advanceWork(context, 1_800_000) },
-                            modifier = Modifier.weight(1f)) { Text("Kerja +30 mnt") }
-                        OutlinedButton({ DevSimulation.advanceWork(context, 3_600_000) },
-                            modifier = Modifier.weight(1f)) { Text("Kerja +1 jam") }
-                    }
-                    OutlinedButton({ DevSimulation.triggerWorkInFiveSeconds(context) }, enabled = !sim.workDue) {
-                        Text("Uji pengingat kerja dalam 5 dtk")
-                    }
-                    Text("Tekan Home sebelum pengingat muncul untuk menguji notifikasi. Tidak berjalan setelah aplikasi dihentikan.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClose, Modifier.align(Alignment.End)) { Text("Tutup") }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SimulationJoystick(modifier: Modifier) {
     val context = LocalContext.current
@@ -314,6 +211,47 @@ private fun SimulationJoystick(modifier: Modifier) {
     }
 }
 
-@Composable internal fun DevSetting(onOpen: ()->Unit) {
-    TextButton(onClick=onOpen) { Txt("Mode Dev · Jam, GPS dan notifikasi simulasi",13,true) }
+@Composable internal fun DevSetting() {
+    val context = LocalContext.current
+    val sim by DevSimulation.state.collectAsState()
+    Row(Modifier.fillMaxWidth().padding(vertical=8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("Mode Dev", 15, true, modifier=Modifier.weight(1f))
+        Switch(sim.enabled, { DevSimulation.setEnabled(context, it) },
+            modifier=Modifier.semantics { contentDescription="Mode Dev" })
+    }
+}
+
+@Composable internal fun DevKinerjaControls(modifier: Modifier) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var queued by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) queued?.invoke()
+        queued=null
+    }
+    fun test(action: () -> Unit) {
+        menu=false
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            queued=action
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!context.canNotify()) {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))
+        } else action()
+    }
+    fun weather(kind: DriverWeather) {
+        test { if (DevSimulation.state.value.enabled) postDriverWeather(context,kind,true,sahayaPendingIntent(context,94+kind.ordinal)) }
+    }
+    Column(modifier, horizontalAlignment=Alignment.CenterHorizontally) {
+        SimulationJoystick(Modifier)
+        Surface(shape=MaterialTheme.shapes.medium, shadowElevation=3.dp) {
+            androidx.compose.foundation.layout.Box {
+                TextButton(onClick={menu=true}) { Txt("Tes notifikasi", 12, true) }
+                androidx.compose.material3.DropdownMenu(menu,{menu=false}) {
+                    androidx.compose.material3.DropdownMenuItem(text={Txt("Ingat minum")},onClick={weather(DriverWeather.Hot)})
+                    androidx.compose.material3.DropdownMenuItem(text={Txt("Bawa jas hujan")},onClick={weather(DriverWeather.Rain)})
+                    androidx.compose.material3.DropdownMenuItem(text={Txt("Istirahat")},onClick={test { ReminderEvents.testRest(context) }})
+                }
+            }
+        }
+    }
 }

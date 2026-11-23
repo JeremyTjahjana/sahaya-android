@@ -29,6 +29,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
     private var initialRequested = false
     private var awaitingClaim = false
     private var lastDispatchedCenter: LatLng? = null
+    private var lastDispatchedFix: LatLng? = null
     private var lastQuotaDeniedElapsed = 0L
     private var fetchedElapsed = 0L
     var category by mutableStateOf<PlaceCategory?>(null); private set
@@ -48,16 +49,17 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
         consent = allowed
         active = visible && allowed
         val usable = usableLocation()
+        if (!consent) { clearSearch(); return }
         if (!active || usable == null) {
-            clearSearch()
+            fence.cancelFlow()
             return
         }
         if (!initialRequested) {
             enqueueSearch()
-        } else if (!awaitingClaim && !fence.hasPending) {
+        } else if (!awaitingClaim && !fence.busy) {
             val quotaBlocked = status == NearbyStatus.Quota
-            val moved = lastDispatchedCenter?.let { movedFrom(usable, it) }
-            if ((moved == true || moved == null && quotaBlocked) &&
+            val moved = lastDispatchedFix?.let { movedFrom(usable, it) }
+            if ((moved == true || moved == null) &&
                 (!quotaBlocked || SystemClock.elapsedRealtime() - lastQuotaDeniedElapsed >= 30_000)) {
                 enqueueSearch()
             }
@@ -68,6 +70,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
         results = emptyList()
         initialRequested = false
         lastDispatchedCenter = null
+        lastDispatchedFix = null
         status = if (!consent) NearbyStatus.Denied else NearbyStatus.NoLocation
     }
     private fun usableLocation(): Location? = location?.takeIf {
@@ -130,6 +133,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
             val center = rounded(fix)
             val selected = category
             lastDispatchedCenter = center
+            lastDispatchedFix = LatLng(fix.latitude, fix.longitude)
             try {
                 val task = requestGoogleNearby(api, googleSearchRequest(center, selected?.googleCategory(), radius))
                 val timeout = launch {
@@ -148,6 +152,8 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
                         }
                     }
                     pump()
+                    val latest = usableLocation()
+                    if (active && latest != null && !fence.busy && lastDispatchedFix?.let { movedFrom(latest,it) } == true) enqueueSearch()
                 }
             } catch (_: Exception) {
                 if (fence.finish(ticket) && active) status = NearbyStatus.NetworkError
@@ -166,7 +172,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
             val claimed = claimProviderCall(context, ProviderApi.Places)
             openingDetail = false
             if (!active || !consent || !context.hasMapLocationPermission()) return@launch
-            if (!claimed) { detailMessage = NearbyStatus.Quota.label; return@launch }
+            if (!claimed) return@launch
             GooglePlaceSheet.showOnce(host, placeId)
         }
     }

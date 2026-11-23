@@ -11,7 +11,7 @@ internal class DevNoticeReceiver: BroadcastReceiver() {
         manager.createNotificationChannel(NotificationChannel("dev_scenarios","Simulasi QA",NotificationManager.IMPORTANCE_DEFAULT))
         val open=PendingIntent.getActivity(context,91,Intent(context,MainActivity::class.java).setAction(OPEN)
             .putExtra("generation",DevSimulation.generation).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        try { manager.notify(91,Notification.Builder(context,"dev_scenarios").setSmallIcon(R.drawable.sahaya_mark).setContentTitle("Simulasi · Persiapan shift")
+        try { manager.notify(91,Notification.Builder(context,"dev_scenarios").setSmallIcon(R.drawable.sahaya_notification).setContentTitle("Simulasi · Persiapan shift")
             .setContentText("Ketuk untuk membuka checklist sintetis. GPS nyata tetap nonaktif.").setContentIntent(open).setAutoCancel(true).build()) } catch (_: SecurityException) { }
     }
     companion object {

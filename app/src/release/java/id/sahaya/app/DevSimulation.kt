@@ -11,8 +11,8 @@ internal object DevSimulation {
     fun isAvailable(context: Context)=false
     fun handleTap(context: Context,intent: Intent?)=false
 }
-@Composable internal fun DevTools(onClose: ()->Unit) {}
 @Composable internal fun DevNoticePreview() {}
 @Composable internal fun SimulationMap(position: Pair<Double,Double>,places: List<PlaceDistance>,onClick: (PlaceDistance)->Unit,modifier: Modifier) {}
 
-@Composable internal fun DevSetting(onOpen: ()->Unit) {}
+@Composable internal fun DevSetting() {}
+@Composable internal fun DevKinerjaControls(modifier: Modifier) {}

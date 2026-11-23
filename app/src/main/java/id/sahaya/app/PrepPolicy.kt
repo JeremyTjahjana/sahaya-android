@@ -24,6 +24,15 @@ internal fun duePrep(shift: ShiftWindow, now: Instant): PrepMoment? {
     return prepMoments(shift).lastOrNull { it.at <= now }
 }
 
+internal enum class DriverWeather(val title: String, val message: String) {
+    Hot("Ingat minum", "Diprakirakan panas. Siapkan air minum untuk perjalanan."),
+    Rain("Bawa jas hujan", "Ada prakiraan hujan. Siapkan jas hujan sebelum berangkat.")
+}
+internal fun weatherReminders(advice: PrepAdvice): List<DriverWeather> = buildList {
+    if (advice.hasFreshForecast && advice.hotAt != null) add(DriverWeather.Hot)
+    if (advice.hasFreshForecast && advice.rainAt != null) add(DriverWeather.Rain)
+}
+
 internal data class PrepAdvice(val rainAt: Instant?, val hotAt: Instant?, val hasFreshForecast: Boolean)
 internal fun prepAdvice(shift: ShiftWindow, now: Instant, slots: List<BmkgSlot>): PrepAdvice {
     val eligible = slots.asSequence().filter { slot ->

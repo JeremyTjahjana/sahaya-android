@@ -15,8 +15,6 @@ val localMapsKey = if (useLocalMapsKey) {
     }
 } else ""
 val mapsKey = providers.gradleProperty("SAHAYA_MAPS_API_KEY").orElse(localMapsKey).get().trim()
-val airEndpoint = providers.gradleProperty("SAHAYA_AIR_ENDPOINT").orElse("").get().trim()
-require(airEndpoint.isEmpty() || airEndpoint.matches(Regex("https://[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9_/-]+"))) { "Use a fixed HTTPS air-quality endpoint without credentials or query parameters" }
 val placesEnabled = providers.gradleProperty("SAHAYA_PLACES_ENABLED").orElse("false").get().toBooleanStrict()
 require(!placesEnabled || mapsKey.isNotBlank()) { "Places requires a restricted Android Maps Platform key" }
 
@@ -28,11 +26,10 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("boolean", "PLACES_ENABLED", placesEnabled.toString())
-        buildConfigField("String", "AIR_ENDPOINT", "\"$airEndpoint\"")
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 9
-        versionName = "0.4.4"
+        versionCode = 10
+        versionName = "0.4.5"
     }
     buildTypes { debug { applicationIdSuffix = ".test" } }
     buildFeatures { compose = true; buildConfig = true }

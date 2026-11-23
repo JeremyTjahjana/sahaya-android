@@ -5,6 +5,7 @@ internal class RequestFence {
     private var running: Long? = null
     private var latestPending = false
     val hasPending get() = latestPending
+    val busy get() = running != null || latestPending
     fun newIntent() { generation++; latestPending = true }
     fun cancelFlow() { generation++; latestPending = false }
     fun isCurrent(ticket: Long) = running == ticket && generation == ticket

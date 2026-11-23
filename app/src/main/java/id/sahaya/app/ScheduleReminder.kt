@@ -15,6 +15,21 @@ internal fun Context.canNotify(): Boolean =
         getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 internal fun sahayaPendingIntent(context: Context,request: Int): PendingIntent=PendingIntent.getActivity(context,request,
     Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+internal fun postDriverWeather(context: Context, kind: DriverWeather, simulated: Boolean, open: PendingIntent): Boolean {
+    if (!context.canNotify()) return false
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = if (simulated) "dev_scenarios" else "driver_weather"
+    manager.createNotificationChannel(NotificationChannel(channel, if (simulated) "Mode Dev" else "Prakiraan untuk driver", NotificationManager.IMPORTANCE_DEFAULT))
+    if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    return try {
+        manager.notify((if (simulated) 94 else 96) + kind.ordinal,
+            Notification.Builder(context, channel).setSmallIcon(R.drawable.sahaya_notification)
+                .setContentTitle((if (simulated) "Simulasi · " else "") + kind.title).setContentText(kind.message)
+                .setStyle(Notification.BigTextStyle().bigText(kind.message)).setContentIntent(open)
+                .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+        true
+    } catch (_: SecurityException) { false }
+}
 internal fun nextWorkStart(schedule: WorkSchedule,now: ZonedDateTime): ZonedDateTime? =
     nextPrepShift(schedule,now.toInstant())?.start?.atZone(now.zone)
 internal fun scheduleRevision(prefs: SharedPreferences): String = runCatching {
@@ -48,7 +63,7 @@ internal class ScheduleReminder: BroadcastReceiver() {
             }
             PrepForecastWorker.schedule(context,next.takeIf { enabled },revision)
             val trackingNext=schedule?.let { nextPrepShift(it,now) }
-            if (prefs.getBoolean(TRIP_CONSENT,false) && trackingNext!=null && context.canNotify()) {
+            if (prefs.trackingAllowed() && trackingNext!=null && context.canNotify()) {
                 alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trackingNext.start.toEpochMilli(),token(context,76,START,trackingNext.start.toEpochMilli(),revision))
             }
             TrackingStarter.sync(context)
@@ -86,15 +101,22 @@ internal class ScheduleReminder: BroadcastReceiver() {
         val edit=prefs.edit()
         prefs.all.keys.filter { it.startsWith("prep_") && it.split('_').getOrNull(1)?.toLongOrNull()?.let { start -> start<now.minusSeconds(7*86400).toEpochMilli() }==true }.forEach { edit.remove(it) }
         if (!edit.putString(key,"RESERVED").commit()) return
-        val text=prepText(prepAdvice(moment.shift,now,WeatherRepository.snapshot(context)?.second.orEmpty()))
+        val advice=prepAdvice(moment.shift,now,WeatherRepository.snapshot(context)?.second.orEmpty())
+        val text=prepText(advice)
         val open=PendingIntent.getActivity(context,72+moment.lead.ordinal,
             Intent(context,MainActivity::class.java).setAction(OPEN_PREP).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         if (!context.canNotify()) return
         try {
-            manager.notify(72+moment.lead.ordinal,Notification.Builder(context,CHANNEL).setSmallIcon(R.drawable.sahaya_mark)
+            manager.notify(72+moment.lead.ordinal,Notification.Builder(context,CHANNEL).setSmallIcon(R.drawable.sahaya_notification)
                 .setContentTitle("Persiapan kerja · ${moment.lead.minutes} menit lagi").setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
             prefs.edit().putString(key,"SENT").commit()
+            weatherReminders(advice).forEach { kind ->
+                val weatherKey="${key.substringBeforeLast('_')}_${kind.name}"
+                if (!prefs.getBoolean(weatherKey,false) && postDriverWeather(context,kind,false,open)) {
+                    prefs.edit().putBoolean(weatherKey,true).commit()
+                }
+            }
         } catch (_: SecurityException) { }
     }
 }

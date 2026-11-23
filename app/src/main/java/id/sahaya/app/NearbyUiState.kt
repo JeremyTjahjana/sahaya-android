@@ -27,6 +27,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
     private var consent = false
     private var location: Location? = null
     private var initialRequested = false
+    private var refreshPending = false
     private var awaitingClaim = false
     private var lastDispatchedCenter: LatLng? = null
     private var lastDispatchedFix: LatLng? = null
@@ -52,9 +53,12 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
         if (!consent) { clearSearch(); return }
         if (!active || usable == null) {
             fence.cancelFlow()
+            if (status == NearbyStatus.Loading) status = NearbyStatus.NoLocation
             return
         }
-        if (!initialRequested) {
+        if (refreshPending) {
+            runPendingRefresh()
+        } else if (!initialRequested) {
             enqueueSearch()
         } else if (!awaitingClaim && !fence.busy) {
             val quotaBlocked = status == NearbyStatus.Quota
@@ -69,6 +73,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
         fence.cancelFlow()
         results = emptyList()
         initialRequested = false
+        refreshPending = false
         lastDispatchedCenter = null
         lastDispatchedFix = null
         status = if (!consent) NearbyStatus.Denied else NearbyStatus.NoLocation
@@ -89,7 +94,17 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
         }
     }
     fun expand() { if (radius != 5000) { radius=5000; enqueueSearch() } }
-    fun refresh() { if (status != NearbyStatus.Loading) enqueueSearch() }
+    /** Returns true when the caller should reacquire a missing or stale fix. */
+    fun refresh(): Boolean {
+        if (!active || !googleAvailable) return false
+        refreshPending = true
+        runPendingRefresh()
+        return refreshPending && usableLocation() == null
+    }
+    private fun runPendingRefresh() {
+        if (!refreshPending || !active || usableLocation() == null || fence.busy) return
+        enqueueSearch()
+    }
     private fun enqueueSearch() {
         if (!active) return
         initialRequested = true
@@ -120,10 +135,11 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
             val claimed = claimProviderCall(context, ProviderApi.Places)
             awaitingClaim = false
             if (!active || !fence.isCurrent(ticket)) {
-                fence.finish(ticket); pump(); return@launch
+                fence.finish(ticket); pump(); runPendingRefresh(); return@launch
             }
             val fix = usableLocation()
-            if (fix == null) { fence.finish(ticket); clearSearch(); return@launch }
+            if (fix == null) { fence.finish(ticket); status = NearbyStatus.NoLocation; return@launch }
+            refreshPending = false
             if (!claimed) {
                 lastQuotaDeniedElapsed = SystemClock.elapsedRealtime()
                 status = NearbyStatus.Quota
@@ -143,7 +159,7 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
                 task.addOnCompleteListener { result ->
                     timeout.cancel()
                     if (fence.finish(ticket) && active) {
-                        if (usableLocation() == null) clearSearch()
+                        if (usableLocation() == null) status = NearbyStatus.NoLocation
                         else if (!result.isSuccessful) status = NearbyStatus.NetworkError
                         else {
                             results = result.result.places.mapNotNull { mapGooglePlace(it, selected, center) }
@@ -152,12 +168,14 @@ internal class NearbyUiState(private val context: Context, private val scope: Co
                         }
                     }
                     pump()
+                    runPendingRefresh()
                     val latest = usableLocation()
                     if (active && latest != null && !fence.busy && lastDispatchedFix?.let { movedFrom(latest,it) } == true) enqueueSearch()
                 }
             } catch (_: Exception) {
                 if (fence.finish(ticket) && active) status = NearbyStatus.NetworkError
                 pump()
+                runPendingRefresh()
             }
         }
     }

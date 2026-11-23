@@ -13,10 +13,10 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 @Suppress("DEPRECATION") // Places 6.1.0 retains URI resolution; the UI Kit widget does not fit the thumbnail slot.
-internal suspend fun loadGoogleCardPhoto(context: Context, metadata: PhotoMetadata, isVisible: () -> Boolean): Bitmap? {
-    if (!BuildConfig.PLACES_ENABLED || !isVisible() || !context.hasMapLocationPermission()) return null
+internal suspend fun loadGoogleCardPhoto(context: Context, metadata: PhotoMetadata, canFetch: () -> Boolean): Bitmap? {
+    if (!BuildConfig.PLACES_ENABLED || !canFetch() || !context.hasMapLocationPermission()) return null
     val client = newPlacesClient(context) ?: return null
-    if (!claimProviderCall(context, ProviderApi.Places) || !isVisible() || !context.hasMapLocationPermission()) return null
+    if (!claimProviderCall(context, ProviderApi.Places) || !canFetch() || !context.hasMapLocationPermission()) return null
     return withTimeoutOrNull(10_000L) {
         try {
             val uri = client.awaitFetchResolvedPhotoUri(metadata) {

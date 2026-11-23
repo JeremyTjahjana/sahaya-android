@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,7 +54,7 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
 @OptIn(ExperimentalLayoutApi::class)
 @Suppress("DEPRECATION")
 @Composable internal fun HomePlaces(state: NearbyUiState, results: List<PlaceDistance>, extras: PlaceExtrasStore,
-    simulated: Boolean, consent: Boolean, setConsent: (Boolean)->Unit, onPlaceClick: (PlaceDistance)->Unit, max: Int = 3, compact: Boolean = false) {
+    simulated: Boolean, consent: Boolean, setConsent: (Boolean)->Unit, onPlaceClick: (PlaceDistance)->Unit, max: Int = 3, compact: Boolean = false, photoRefresh: Int = 0) {
     val uri=LocalUriHandler.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -99,16 +101,19 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
         val picture by produceState<Bitmap?>(null, entry) { value = entry?.let { extras.photoFor(it) } }
         val metadata = result.google?.photo?.takeIf { !local && consent && state.googleAvailable }
         var visible by remember { mutableStateOf(false) }
-        var attempted by remember(metadata) { mutableStateOf(false) }
         var googlePicture by remember(metadata) { mutableStateOf<Bitmap?>(null) }
         val latestMetadata by rememberUpdatedState(metadata)
         val resumed by lifecycle.currentStateFlow.collectAsState()
-        LaunchedEffect(metadata, visible, resumed) {
-            if (metadata != null && visible && !attempted && resumed.isAtLeast(Lifecycle.State.RESUMED)) {
-                attempted = true
+        // Scrolling away must not cancel an already dispatched thumbnail request.
+        LaunchedEffect(metadata, resumed, photoRefresh) {
+            if (metadata == null || googlePicture != null || !resumed.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+            repeat(2) { attempt ->
+                if (attempt != 0) delay(1_200)
+                snapshotFlow { visible }.first { it }
                 googlePicture = loadGoogleCardPhoto(context, metadata) {
-                    visible && latestMetadata == metadata && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    latestMetadata == metadata && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 }
+                if (googlePicture != null) return@LaunchedEffect
             }
         }
         Surface(Modifier.fillMaxWidth().clickable(role = Role.Button) { onPlaceClick(result) }, shape = RoundedCornerShape(14.dp), color = Color.White) {
@@ -117,7 +122,7 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
                     contentAlignment = Alignment.Center) {
                     val bitmap = googlePicture ?: picture
                     if (bitmap != null) Image(bitmap.asImageBitmap(), "Foto tempat", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else if (metadata != null && !attempted) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Art(R.drawable.place_placeholder, Modifier.fillMaxSize(), "Ilustrasi tempat", ContentScale.Crop)
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 9.dp, vertical = 6.dp)) {
                     Txt(result.place.name, 15, true, max = 2)

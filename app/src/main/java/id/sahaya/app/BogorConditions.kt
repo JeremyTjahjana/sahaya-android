@@ -28,6 +28,21 @@ private suspend fun readConditionsPage(url: String): String = withContext(Dispat
 internal suspend fun loadBogorWeather(context: android.content.Context, manual: Boolean=false): BogorWeather = WeatherRepository.load(context,manual)
 
 internal data class AirReading(val pm25: Double)
+
+internal enum class AirBand(val label: String, val range: String, val advice: String) {
+    Clean("Udara bersih", "≤15,5", "Paparan partikel lebih rendah, bukan berarti bebas polusi."),
+    Fair("Udara kurang bersih", ">15,5 hingga 55,4", "Kurangi paparan bila bisa. Masker kain atau bedah biasa tidak andal untuk menyaring PM2.5."),
+    Dirty("Udara kotor", ">55,4", "Batasi waktu di luar. Bila harus berkendara, gunakan respirator N95 atau KN95 sesuai standar yang menutup rapat hidung dan mulut.");
+}
+
+// Display bands for the hourly estimate; not an official 24-hour ISPU calculation.
+internal fun airBand(pm25: Double): AirBand? = when {
+    !pm25.isFinite() || pm25 < 0 -> null
+    pm25 <= 15.5 -> AirBand.Clean
+    pm25 <= 55.4 -> AirBand.Fair
+    else -> AirBand.Dirty
+}
+
 internal fun validOpenAir(pm25: Double, ageSeconds: Long) = pm25.isFinite() && pm25 >= 0 && ageSeconds in -300L..10_800L
 
 // Regional estimate uses a fixed Bogor sample, not the driver's coordinates.

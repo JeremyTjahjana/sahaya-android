@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -287,6 +288,11 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun DataRefresh(active: Boolean, refresh: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    PullToRefreshBox(isRefreshing = active, onRefresh = refresh, modifier = modifier) { content() }
+}
+
 @Composable private fun Dashboard(p: ProfileDraft, tab: Int, navigate: (Int) -> Unit, prefs: SharedPreferences, reminderOpen: Int, edit: (Int) -> Unit, onInfo: (String) -> Unit) {
     val context = LocalContext.current
     val extras = rememberPlaceExtras()
@@ -337,32 +343,55 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         else selectedCommunity=result
     }
     var refresh by remember { mutableIntStateOf(0) }
+    var fuelRefresh by remember { mutableIntStateOf(0) }
+    var weatherDone by remember { mutableIntStateOf(-1) }
+    var airDone by remember { mutableIntStateOf(-1) }
+    var fuelDone by remember { mutableIntStateOf(-1) }
+    val dashboardBusy = weatherDone != refresh || airDone != refresh
+    val fuelBusy = fuelDone != fuelRefresh
+    val pulling = refresh > 0 && dashboardBusy
+    val refreshAll: () -> Unit = {
+        if (!sim.enabled && !dashboardBusy && !fuelBusy) {
+            refresh++
+            fuelRefresh++
+            if (nearby.refresh()) locationRequest++
+        }
+    }
     val weather by produceState<Result<BogorWeather>?>(null, refresh, sim.enabled) {
-        value = null
-        value = conditionsResult { if (sim.enabled) error("SIMULATION"); loadBogorWeather(context,refresh>0) }
+        val request = refresh
+        value = if (sim.enabled) null else conditionsResult { loadBogorWeather(context, request > 0) }
+        weatherDone = request
     }
     val air by produceState<Result<AirReading>?>(null, refresh, sim.enabled) {
-        value = null
+        val request = refresh
         value = if (sim.enabled) null else conditionsResult { loadAirReading() }
+        airDone = request
     }
-    val fuel by produceState<Result<FuelPrices>?>(null, refresh, sim.enabled) {
-        value = null
-        value = conditionsResult { if (sim.enabled) error("SIMULATION"); loadWestJavaFuelPrices() }
+    val fuel by produceState<Result<FuelPrices>?>(null, fuelRefresh, sim.enabled) {
+        val request = fuelRefresh
+        val result = if (sim.enabled) null else conditionsResult { loadWestJavaFuelPrices() }
+        value = if (result?.isFailure == true && value?.isSuccess == true) value else result
+        if (request > 0 && result?.isFailure == true) onInfo("Harga BBM belum bisa diperbarui.")
+        fuelDone = request
     }
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight()) {
         key(tab) {
-            Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 2 || tab == 3) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
-                if (tab != 2) Gap(10)
-                when (tab) {
-                    0 -> {
+            if (tab == 0 || tab == 1) DataRefresh(pulling, refreshAll, Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                    Gap(10)
+                    if (tab == 0) {
                         Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, sim, shown, selectPlace)
                         HomePlaces(nearby, shown, extras, sim.enabled, placesConsent,
-                            { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true)
-                    }
-                    1 -> Conditions(weather, air, fuel) { refresh++ }
+                            { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true, photoRefresh = refresh)
+                    } else Conditions(weather, air, fuel, fuelBusy, !sim.enabled && !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
+                    Gap(12)
+                }
+            } else Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 4) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
+                if (tab != 2) Gap(10)
+                when (tab) {
                     2 -> Performance(prefs, onInfo, position.location)
                     3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, sim, placesConsent,
-                        { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace)
+                        { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll)
                     4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) })
                 }
                 if (tab != 2) Gap(12)
@@ -496,40 +525,63 @@ private suspend fun <T> conditionsResult(load: suspend () -> T): Result<T> = try
 }
 
 private val indonesia = Locale.forLanguageTag("id-ID")
-private val forecastTime = DateTimeFormatter.ofPattern("d MMM, HH:mm", indonesia)
 private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
 
 @Composable private fun WeatherPair(weather: Result<BogorWeather>?, air: Result<AirReading>?) {
     val period = weather?.getOrNull()?.selected
     val reading = air?.getOrNull()
+    val band = reading?.let { airBand(it.pm25) }
+    var guide by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Plate(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.fillMaxHeight().padding(11.dp)) {
+            Column(Modifier.padding(11.dp)) {
                 ConditionsCardTitle("Cuaca", R.drawable.v3_weather)
                 Gap(6)
                 if (period != null) {
-                    Txt("${period.temperature}°C", 22, true)
-                    Txt(period.description, 11, true)
-                    Spacer(Modifier.weight(1f))
-                    Gap(6)
-                    Txt("Prakiraan Paledang · BMKG", 10, color = Muted)
-                    Txt("${period.time.format(forecastTime)} WIB", 10, color = Muted)
-                } else Txt(if (weather == null) "Memuat…" else "Prakiraan saat ini belum tersedia atau basi", 11, true)
+                    Txt("${period.temperature}°C", 24, true)
+                    Txt(period.description, 12, true)
+                } else Txt(if (weather == null) "—" else "Belum tersedia", 12)
             }
         }
         Plate(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.fillMaxHeight().padding(11.dp)) {
+            Column(Modifier.padding(11.dp)) {
                 ConditionsCardTitle("Kualitas udara", R.drawable.v3_air)
                 Gap(6)
-                if (reading != null) {
-                    Txt("${reading.pm25.toInt()} µg/m³", 20, true)
-                    Txt("PM2.5 · Estimasi wilayah", 11, true)
-                    Gap(5)
-                    Txt("CAMS ENSEMBLE · Open-Meteo", 11, color = Muted)
-                } else Txt(if (air == null) "—" else "Belum tersedia", 11, true)
+                if (reading != null && band != null) {
+                    val number = remember { NumberFormat.getIntegerInstance(indonesia) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Txt(number.format(reading.pm25), 24, true, modifier = Modifier.alignByBaseline())
+                        Txt("µg/m³", 11, color = Muted, modifier = Modifier.alignByBaseline())
+                    }
+                    Txt(band.label, 12, true, airBandColor(band))
+                } else Txt(if (air == null) "—" else "Belum tersedia", 12)
+                TextButton(onClick = { guide = true }, contentPadding = PaddingValues(0.dp)) {
+                    Txt("Panduan udara", 12, true, Deep)
+                }
             }
         }
     }
+    if (guide) AlertDialog(onDismissRequest = { guide = false }, title = { Txt("Panduan udara", 20, true) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Txt("PM2.5 adalah estimasi per jam untuk wilayah Bogor. Kategori ini bukan ISPU resmi atau pengukuran per jalan.", 13)
+            AirBand.entries.forEach { row ->
+                Gap(12)
+                Txt("${row.label} · ${row.range} µg/m³", 13, true, airBandColor(row))
+                Txt(row.advice, 13)
+            }
+            Gap(12)
+            val open = androidx.compose.ui.platform.LocalUriHandler.current
+            TextButton(onClick = { open.openUri("https://open-meteo.com/en/docs/air-quality-api") }, contentPadding = PaddingValues(0.dp)) {
+                Txt("Data: CAMS ENSEMBLE · Open-Meteo", 12, true, Deep)
+            }
+        }
+    }, confirmButton = { TextButton(onClick = { guide = false }) { Txt("Tutup", 13, true, Deep) } })
+}
+
+private fun airBandColor(band: AirBand): Color = when (band) {
+    AirBand.Clean -> Deep
+    AirBand.Fair -> Color(0xFF795300)
+    AirBand.Dirty -> Color(0xFFA02A22)
 }
 
 @Composable private fun ConditionsCardTitle(title: String, art: Int) {
@@ -540,12 +592,14 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
 }
 
 @Composable private fun Header(title: String, sub: String) { Txt(title, 30, true); Gap(4); Txt(sub, 12, color = Muted); Gap(16) }
-@Composable private fun Conditions(weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?, refresh: () -> Unit) {
+@Composable private fun Conditions(weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?, fuelBusy: Boolean, canRefresh: Boolean, refreshFuel: () -> Unit) {
     val data = weather?.getOrNull()
+    var time by remember { mutableStateOf(java.time.LocalTime.now(TRIP_ZONE)) }
+    LaunchedEffect(Unit) { while (true) { delay(10_000); time = java.time.LocalTime.now(TRIP_ZONE) } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt("Kondisi", 32, true)
-            val nowTime = java.time.LocalTime.now(TRIP_ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
+            val nowTime = time.format(DateTimeFormatter.ofPattern("HH:mm"))
             Txt("Paledang, Bogor Tengah · $nowTime", 12, color = Muted)
             if (data?.refreshFailed == true) Txt("Gagal memperbarui · Prakiraan sebelumnya", 11, color = Muted)
         }
@@ -582,7 +636,7 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
         Art(R.drawable.v3_fuel, Modifier.size(54.dp, 40.dp))
     }
     Gap(5)
-    if (prices == null) Txt(if (fuel == null) "Memuat harga…" else "Harga belum tersedia. Coba perbarui data.", 12, color = Muted)
+    if (prices == null) Txt(if (fuel == null) "Memuat harga…" else "Harga belum tersedia.", 12, color = Muted)
     else {
         val rupiah = NumberFormat.getIntegerInstance(indonesia)
         val colors = listOf(0xFFCDE9C5, 0xFFCFE0FA, 0xFFCAF1DA, 0xFFFFD5CF, 0xFFD8E6D6)
@@ -599,7 +653,13 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
             }
         }
     }
-    TextButton(onClick = refresh, enabled = weather != null && fuel != null) { Txt("Perbarui data", 12, true, Deep) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        IconButton(onClick = refreshFuel, enabled = canRefresh && !fuelBusy,
+            modifier = Modifier.semantics { contentDescription = "Perbarui harga BBM" }) {
+            if (fuelBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, tint = Deep)
+        }
+    }
 }
 
 @Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?) {
@@ -660,7 +720,8 @@ private fun openNotificationSettings(context: android.content.Context) {
 @Composable private fun Maps(
     position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
     nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore, sim: SimulationState,
-    consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit
+    consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit,
+    photoRefresh: Int, pulling: Boolean, refresh: () -> Unit
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
@@ -677,8 +738,10 @@ private fun openNotificationSettings(context: android.content.Context) {
             else if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
         }
         Gap(8)
-        Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState())) {
-            HomePlaces(nearby,shown,extras,sim.enabled,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12)
+        DataRefresh(pulling, refresh, Modifier.weight(1.2f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                HomePlaces(nearby,shown,extras,sim.enabled,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12, photoRefresh = photoRefresh)
+            }
         }
     }
 }

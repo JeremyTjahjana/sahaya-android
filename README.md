@@ -6,10 +6,10 @@ Aplikasi Android untuk membantu driver ojol di Bogor mencatat kerja dan menemuka
 
 Build debug tanpa key: `./gradlew :app:assembleDebug`. Untuk QA Google, gunakan key Android terbatas di `local.properties` (jangan commit), lalu `./gradlew :app:assembleDebug -PSAHAYA_USE_LOCAL_MAPS_KEY=true -PSAHAYA_PLACES_ENABLED=true`.
 
-## 0.4.5 — build uji
+## 0.4.6 — build QA
 
-- Peta mengikuti GPS, pencarian Places diperbarui setelah >1 km (maks. 50 upaya/jam per instalasi), dan kartu memakai foto asli bila tersedia.
-- Pencatatan otomatis pakai satu switch. PM2.5 memakai Open-Meteo/CAMS; cuaca tetap BMKG.
-- Tes di HP: **Pengaturan → Mode Dev → Kinerja**, coba joystick dan notifikasi minum, jas hujan, atau istirahat.
+- Kartu tempat memprioritaskan foto asli dengan kredit; ilustrasi tampil selama loading atau saat foto tidak tersedia.
+- Tarik turun di bagian teratas Beranda, Kondisi, atau daftar Maps untuk memperbarui data. Ikon panah di bawah tabel hanya memperbarui BBM.
+- Kondisi menampilkan cuaca tanpa lokasi/jam berulang, serta PM2.5 dengan kategori dan panduan terpisah.
 
-Build 0.4.5 diuji di emulator dan tersedia di halaman unduhan. Uji perjalanan dan pengingat terjadwal pada HP fisik belum dilakukan.
+Build ini diuji di emulator. APK publik Vercel tetap 0.4.5.

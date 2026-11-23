@@ -28,8 +28,8 @@ android {
         buildConfigField("boolean", "PLACES_ENABLED", placesEnabled.toString())
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 10
-        versionName = "0.4.5"
+        versionCode = 11
+        versionName = "0.4.6"
     }
     buildTypes { debug { applicationIdSuffix = ".test" } }
     buildFeatures { compose = true; buildConfig = true }

@@ -8,7 +8,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -89,13 +91,22 @@ private val steps = listOf(
     Step("Sudah berapa lama narik?", "Pilih yang paling sesuai dengan pengalamanmu.", R.drawable.v3_tenure),
     Step("Area kerja di mana?", "Pilih wilayah untuk peta dan info setempat.", R.drawable.v3_area),
     Step("Kapan biasanya narik?", "Pilih hari dan jam rutin. Bisa diubah nanti.", R.drawable.v3_schedule),
-    Step("Izin lokasi", "Lokasi hanya untuk posisimu sendiri.", R.drawable.v3_privacy)
+    Step("Pengaturan izin", "Pilih izin yang ingin kamu aktifkan.", R.drawable.v3_privacy)
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    companion object { internal var visible=false; private set }
+    override fun onPause() { visible=false; super.onPause() }
+
     private var reminderOpen by mutableIntStateOf(0)
+    private var prepOpen by mutableStateOf(false)
     override fun onResume() {
         super.onResume()
+        visible=true
+        TrackingStarter.sync(this)
+        ScheduleReminder.sync(this)
+        if (!DevSimulation.state.value.enabled) TripStore.scope.launch { runCatching { TripNotices.restore(this@MainActivity) } }
+        if (intent?.action==TrackingStarter.OPEN) { TrackingStarter.handleTap(this,intent); intent.action=null }
         ReminderEvents.setForeground(this, true)
     }
     override fun onStop() {
@@ -104,6 +115,10 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action==TrackingStarter.OPEN && visible) { TrackingStarter.handleTap(this,intent); intent.action=null }
+        DevSimulation.handleTap(this,intent)
+        if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,9 +126,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(0xFFF4F7F4.toInt(), 0xFFF4F7F4.toInt()), navigationBarStyle = SystemBarStyle.light(0xFFFFFFFF.toInt(), 0xFFF4F7F4.toInt()))
         val prefs = getSharedPreferences("work", MODE_PRIVATE)
         ScheduleReminder.sync(this)
+        DevSimulation.handleTap(this,intent)
+        if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Leaf, onPrimary = Ink, surface = Color.White, background = Fog, onSurface = Ink, secondaryContainer = Mint)) {
             Surface(color = Fog, modifier = Modifier.fillMaxSize()) { Sahaya(prefs, reminderOpen) }
+            if (prepOpen) PrepChecklist(prefs) { prepOpen=false }
         } }
     }
 }
@@ -162,7 +180,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                         onBack = { if (editor >= 0) { editor = -1; draft = profile } else if (stage > 0) stage--; areaEdit = false },
                         onNext = {
                             when {
-                                i == 7 -> notice = "Peta bisa dibuka tanpa izin lokasi. Untuk menampilkan posisimu, gunakan tombol Lokasi saya di Beranda atau Maps."
+                                i == 7 -> { finish(); tab = 4 }
                                 editor >= 0 -> finish()
                                 else -> { stage++; areaEdit = false }
                             }
@@ -191,7 +209,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 @Composable private fun Chip(text: String, fill: Color = Pale) {
     Box(Modifier.background(fill, RoundedCornerShape(7.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) { Txt(text, 10, true) }
 }
-@Composable private fun Plate(modifier: Modifier = Modifier, fill: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun Plate(modifier: Modifier = Modifier, fill: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier, shape = RoundedCornerShape(17.dp), color = fill, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) { Column(content = content) }
 }
 @Composable private fun Splash() {
@@ -244,13 +262,13 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                     }
                     if (!p.canAdvance(6)) { Gap(7); Txt("Pilih hari dan jam yang berbeda dalam format JJ:MM.", 12, color = Muted) }
                 }
-                7 -> Plate(Modifier.fillMaxWidth()) { Column(Modifier.padding(15.dp)) { Txt("Posisimu tidak tampil ke driver lain.", 13, true); Gap(7); Txt("Izin diminta saat kamu mengetuk Lokasi saya di Beranda atau Maps.", 12, color = Muted) } }
+                7 -> SahayaPermissionPanel()
             }
             Gap(12)
         }
         Gap(6)
         Button(onClick = onNext, enabled = p.canAdvance(i), modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp), shape = RoundedCornerShape(14.dp)) {
-            Txt(when { editing -> "Simpan"; i == 0 -> "Kenalan dulu"; i == 7 -> "Atur izin"; else -> "Lanjut" }, 14, true, if (p.canAdvance(i)) Ink else Muted)
+            Txt(when { editing -> "Simpan"; i == 0 -> "Kenalan dulu"; i == 7 -> "Selesai · Buka Pengaturan"; else -> "Lanjut" }, 14, true, if (p.canAdvance(i)) Ink else Muted)
         }
         if (i == 2 || i == 7) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextButton(onClick = onSkip) { Txt("Lewati dulu", 13, true, Deep) } } else Gap(10)
     }
@@ -275,63 +293,112 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     var dev by rememberSaveable { mutableStateOf(false) }
     var contribution by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
     LaunchedEffect(reminderOpen) { if (reminderOpen > 0) dev = false }
-    var locationRequest by rememberSaveable { mutableIntStateOf(1) }
+    var locationRequest by rememberSaveable { mutableIntStateOf(0) }
     var permissionDenied by remember { mutableStateOf(false) }
-    val position = rememberMapLocation(if (tab == 0 || tab == 3) locationRequest else 0)
+    val wantsLocation = !sim.enabled && tab in 0..3
+    val position = rememberMapLocation(if (wantsLocation) locationRequest + 1 else 0)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permissionDenied = result.values.none { it }
         if (!permissionDenied) locationRequest++
     }
-    val locate: () -> Unit = {
+    val performLocate: () -> Unit = {
         permissionDenied = false
         if (context.hasMapLocationPermission()) locationRequest++
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
+
     val places by produceState<Result<List<BogorPlace>>?>(null, context) {
         value = conditionsResult { loadBogorPlaces(context) }
     }
-    var mapCategory by rememberSaveable { mutableStateOf(PlaceCategory.Food) }
+    val scope = rememberCoroutineScope()
+    val nearby = remember { NearbyUiState(context.applicationContext, scope) }
+    var placesConsent by remember { mutableStateOf(prefs.getBoolean("places_consent", true)) }
+    val setPlacesConsent: (Boolean) -> Unit = { placesConsent=it; prefs.edit().putBoolean("places_consent",it).apply() }
+    val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var foreground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle) {
+        val observer=androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) foreground=true
+            if (event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) foreground=false
+        }
+        lifecycle.addObserver(observer)
+        foreground=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycle.removeObserver(observer); nearby.inputs(false,false,null) }
+    }
+    LaunchedEffect(tab, foreground, placesConsent, position, sim.enabled, nearby.community) {
+        nearby.inputs(foreground && (tab==0 || tab==3) && !sim.enabled && !nearby.community,placesConsent,position.location)
+    }
+    val shown=visiblePlaces(nearby,places?.getOrNull().orEmpty(),extras,
+        if (sim.enabled) sim.latitude else position.location?.latitude ?: BOGOR_LAT,
+        if (sim.enabled) sim.longitude else position.location?.longitude ?: BOGOR_LON,sim.enabled)
+    var selectedCommunity by remember { mutableStateOf<PlaceDistance?>(null) }
+    var editingCommunity by remember { mutableStateOf<BogorPlace?>(null) }
+    val selectPlace: (PlaceDistance)->Unit = { result ->
+        if (result.google != null && !sim.enabled) nearby.openDetail(context as FragmentActivity,result.google.id)
+        else selectedCommunity=result
+    }
     var refresh by remember { mutableIntStateOf(0) }
-    val weather by produceState<Result<BogorWeather>?>(null, refresh) {
+    val weather by produceState<Result<BogorWeather>?>(null, refresh, sim.enabled) {
         value = null
-        value = conditionsResult { loadBogorWeather() }
+        value = conditionsResult { if (sim.enabled) error("SIMULATION"); loadBogorWeather(context,refresh>0) }
     }
-    val air by produceState<Result<AirReading>?>(null, refresh) {
+    val air by produceState<Result<AirReading>?>(null, refresh, sim.enabled) {
         value = null
-        value = conditionsResult { loadAirReading() }
+        value = if (sim.enabled || BuildConfig.AIR_ENDPOINT.isBlank()) null else conditionsResult { loadAirReading(BOGOR_LAT, BOGOR_LON) }
     }
-    val fuel by produceState<Result<FuelPrices>?>(null, refresh) {
+    val fuel by produceState<Result<FuelPrices>?>(null, refresh, sim.enabled) {
         value = null
-        value = conditionsResult { loadWestJavaFuelPrices() }
+        value = conditionsResult { if (sim.enabled) error("SIMULATION"); loadWestJavaFuelPrices() }
     }
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight()) {
         key(tab) {
-            Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 3) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = 20.dp)) {
-                Gap(10)
+            Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 2 || tab == 3) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
+                if (tab != 2) Gap(10)
                 when (tab) {
-                    0 -> Home(p, navigate, weather, air, position, locationRequest, locate, permissionDenied, places) {
-                        mapCategory = it
-                        navigate(3)
+                    0 -> {
+                        Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, sim, shown, selectPlace)
+                        HomePlaces(nearby, shown, extras, sim.enabled, placesConsent,
+                            { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true)
                     }
                     1 -> Conditions(weather, air, fuel) { refresh++ }
-                    2 -> Performance(prefs, onInfo)
-                    3 -> Maps(position, locationRequest, locate, permissionDenied, places, mapCategory, extras, sim) { mapCategory = it }
-                    4 -> Settings(p, prefs, edit, onInfo) { dev = true }
+                    2 -> Performance(prefs, onInfo, position.location)
+                    3 -> Maps(position, locationRequest, permissionDenied, nearby, shown, extras, sim, placesConsent,
+                        { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace)
+                    4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) }) { dev = true }
                 }
-                Gap(12)
+                if (tab != 2) Gap(12)
             }
         }
-        ReminderStrip { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
+        ReminderStrip(onPlaces = { nearby.restOnly=true; if (position.location==null) locationRequest++; nearby.restSuggestions(); navigate(3) },
+            onPause = { if (!sim.enabled) context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
+        if (tab == 0 && !sim.enabled) {
+            val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }
+            val rain = data?.upcoming?.take(1)?.firstOrNull { it.description.contains("hujan", true) }
+            if (rain != null) Row(Modifier.fillMaxWidth().background(Color(0xFFFFE7CB)).clickable { navigate(1) }
+                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                NavGlyph(12, Color(0xFF864800))
+                Spacer(Modifier.width(8.dp))
+                Txt("Kabar Lokal: ${rain.description}, ${rain.time.format(DateTimeFormatter.ofPattern("HH.mm"))} WIB di Paledang · Prakiraan BMKG", 11)
+            }
+        }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().background(Color.White), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { j, label ->
                 Column(Modifier.weight(1f).heightIn(min = 55.dp).selectable(tab == j, role = Role.Tab, onClick = { navigate(j) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.width(42.dp).height(23.dp).background(if (tab == j) Mint else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) { NavGlyph(j, if (tab == j) Ink else Muted) }
-                    Txt(label, if (j == tabs.lastIndex) 9 else 10, tab == j, max = 1)
+                    Box(Modifier.height(27.dp), contentAlignment = Alignment.Center) { NavGlyph(if (j == 4) 10 else if (j == 2 && tab == j) 16 else j, if (tab == j) Deep else Ink) }
+                    Txt(label, if (j == tabs.lastIndex) 10 else 11, tab == j, if (tab == j) Deep else Ink, max = 1)
                 }
             }
         }
     }
+
+    selectedCommunity?.let { result ->
+        PlaceDetailsDialog(result,extras,position.location,{selectedCommunity=null}) {
+            selectedCommunity=null; editingCommunity=result.place
+        }
+    }
+    editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,sim.enabled) { editingCommunity=null } }
+    DevNoticePreview()
     if (dev) DevTools { dev = false }
     contribution?.let { (lat, lon, simulated) ->
         PlaceContributionDialog(extras, null, lat, lon, simulated) { contribution = null }
@@ -339,114 +406,84 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 }
 
 @Composable private fun Home(
-    p: ProfileDraft, nav: (Int) -> Unit, weather: Result<BogorWeather>?, air: Result<AirReading>?,
-    position: MapLocationState, locateRequest: Int, locate: () -> Unit, permissionDenied: Boolean,
-    places: Result<List<BogorPlace>>?, showCategory: (PlaceCategory) -> Unit
+    p: ProfileDraft, nav: (Int) -> Unit, weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?,
+    position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
+    sim: SimulationState, places: List<PlaceDistance>, selectPlace: (PlaceDistance) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Txt(p.name.takeIf { it.isNotBlank() }?.let { "Halo, $it" } ?: "Selamat datang",
-            29, true, modifier = Modifier.weight(1f), max = 2)
-        Art(R.drawable.v3_helmet, Modifier.size(50.dp))
+    val simulated = sim.enabled
+    val tracking by DriveTracking.status.collectAsState()
+    val weatherNow = weather?.getOrNull()?.selected
+    val reading = air?.getOrNull()
+    val prices = fuel?.getOrNull()?.prices.orEmpty().map { it.rupiah }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Txt(p.name.takeIf { it.isNotBlank() }?.let { "Halo, $it" } ?: "Selamat datang", 30, true, modifier = Modifier.weight(1f), max = 2)
+        Art(R.drawable.v3_helmet, Modifier.size(44.dp).background(Pale, CircleShape))
     }
-    Gap(15)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Triple("Tempat terdekat", R.drawable.v3_rest, 3), Triple("Cek BBM", R.drawable.v3_fuel, 1), Triple("Jam kerja", R.drawable.v3_clock, 2)).forEach { (label, art, go) ->
-            Plate(Modifier.weight(1f).clip(RoundedCornerShape(17.dp)).clickable(role = Role.Button) { nav(go) }) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Art(art, Modifier.size(50.dp, 46.dp)); Txt(label, 11, true)
-                }
-            }
-        }
+    Gap(8)
+    Box(Modifier.clip(CircleShape).background(if (tracking == TrackingStatus.Ready && !simulated) Mint else Pale)
+        .clickable(role = Role.Button) { nav(2) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
+        Txt(if (simulated) "Mode Dev · Simulasi" else when (tracking) {
+            TrackingStatus.Ready -> "Pencatatan otomatis aktif"
+            TrackingStatus.Waiting -> "Menunggu GPS"
+            TrackingStatus.Paused -> "Pencatatan dijeda"
+            TrackingStatus.Error -> "GPS belum aktif"
+            TrackingStatus.Off -> "Pencatatan nonaktif"
+        }, 12)
     }
-    Gap(14); WeatherPair(weather, air); Gap(14)
-    var mapFailed by remember { mutableStateOf(false) }
-    var mapLoading by remember { mutableStateOf(true) }
-    var mapAttempt by remember { mutableIntStateOf(0) }
+    Gap(12)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        HomeMetric("Cuaca", weatherNow?.let { "${it.temperature}°C" }, weatherNow?.description, R.drawable.v3_weather, Modifier.weight(1f)) { nav(1) }
+        HomeMetric("Polusi Udara", reading?.let { "AQI ${it.aqi}" }, reading?.category, R.drawable.v3_air, Modifier.weight(1f)) { nav(1) }
+        val short = NumberFormat.getNumberInstance(indonesia).apply { maximumFractionDigits = 1 }
+        HomeMetric("Harga BBM", if (prices.isEmpty()) null else "Rp${short.format(prices.min() / 1000.0)}–${short.format(prices.max() / 1000.0)}", if (prices.isEmpty()) null else "Ribu/L · Jabar", R.drawable.v3_fuel, Modifier.weight(1f)) { nav(1) }
+    }
+    Gap(12)
     val location = position.location
-    LaunchedEffect(location != null) {
-        if (location == null) {
-            mapLoading = true
-            mapFailed = false
-        }
-    }
-    LaunchedEffect(location != null, mapAttempt, mapLoading) {
-        if (location != null && mapLoading) {
-            delay(25_000)
-            mapLoading = false
-            mapFailed = true
-        }
-    }
-    Plate(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Txt("Lokasi kamu", 14, true)
-            if (location == null) {
-                LocationControls(position, permissionDenied, locate)
-            } else {
-                Gap(8)
-                Box(Modifier.fillMaxWidth().height(176.dp).clip(RoundedCornerShape(14.dp)).background(Pale)) {
-                    key(mapAttempt) {
-                        BogorMap(0, onLoaded = { mapLoading = false; mapFailed = false },
-                            onError = { mapLoading = false; mapFailed = true },
-                            places = emptyList(), onPlaceClick = {}, modifier = Modifier.fillMaxSize(),
-                            location = location, locateRequest = locateRequest, preview = true)
-                    }
-                    if (mapLoading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Deep)
-                    if (mapFailed) TextButton(onClick = { mapFailed = false; mapLoading = true; mapAttempt++ },
-                        modifier = Modifier.align(Alignment.Center)) { Txt("Muat ulang peta", 12, true, Deep) }
-                }
+    var mapFailed by remember { mutableStateOf(false) }
+    var mapReady by remember { mutableStateOf(false) }
+    var mapAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(mapAttempt, mapReady, location != null, simulated) { if (!mapReady && !simulated && location != null) { delay(12_000); mapFailed = true } }
+    ReferenceCard(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(320.dp).background(Pale)) {
+            if (simulated || location != null) key(mapAttempt) {
+                SahayaGoogleMap(0, { mapReady = true; mapFailed = false }, { mapFailed = true }, places.take(4), selectPlace,
+                    Modifier.fillMaxSize(), location, preview = true,
+                    simulatedPosition = if (simulated) sim.latitude to sim.longitude else null)
+            }
+            if (!simulated && location == null) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
+            else if (!simulated && mapFailed) TextButton(onClick = { mapFailed = false; mapReady = false; mapAttempt++ }, modifier = Modifier.align(Alignment.Center).background(Color.White, RoundedCornerShape(12.dp))) { Txt("Coba lagi", 12, true, Deep) }
+            Row(Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.White, RoundedCornerShape(12.dp))) {
                 TextButton(onClick = { nav(3) }) { Txt("Buka peta", 12, true, Deep) }
             }
         }
     }
-    if (places?.isSuccess == true) {
-        val data = places.getOrNull().orEmpty()
-        Gap(14)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Art(R.drawable.v3_rest, Modifier.size(60.dp, 52.dp))
-            Spacer(Modifier.width(8.dp))
-            Txt(if (location == null) "Tempat sekitar pusat Bogor" else "Tempat di sekitarmu",
-                17, true, modifier = Modifier.weight(1f))
+    Gap(11)
+}
+
+@Composable private fun ReferenceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White) { Column(content = content) }
+}
+
+@Composable private fun HomeMetric(title: String, value: String?, note: String?, art: Int, modifier: Modifier, showAirSource: Boolean = false, open: () -> Unit) {
+    ReferenceCard(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = open)) {
+        Column(Modifier.padding(8.dp)) {
+            Txt(title, 12, true)
+            Art(art, Modifier.size(29.dp).align(Alignment.End))
+            Txt(value ?: "—", if (title == "Harga BBM") 15 else 18, true)
+            Txt(note ?: "Belum tersedia", 10, color = Muted)
+            if (showAirSource) GoogleAirSource()
         }
-        Gap(8)
-        val sections = remember(data, location) {
-            listOf(PlaceCategory.Food, PlaceCategory.Shop).associateWith {
-                nearbyPlaces(data, it, location?.latitude ?: BOGOR_LAT, location?.longitude ?: BOGOR_LON).places.take(2)
-            }
-        }
-        sections.forEach { (category, results) ->
-            if (results.isNotEmpty()) {
-                Plate(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).clickable(role = Role.Button) { showCategory(category) }) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(32.dp).background(Pale, CircleShape), contentAlignment = Alignment.Center) {
-                                NavGlyph(if (category == PlaceCategory.Food) 8 else 9, Deep)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Txt(category.label, 13, true, modifier = Modifier.weight(1f))
-                            Txt("›", 20, true, Deep)
-                        }
-                        results.forEach { result ->
-                            Gap(6)
-                            Txt(result.place.name, 13)
-                            Txt(distanceLabel(result.meters), 11, color = Muted)
-                        }
-                    }
-                }
-                Gap(6)
-            }
-        }
-        if (sections.values.all { it.isEmpty() }) Txt("Belum ada tempat terdata dalam 5 km.", 12, color = Muted)
     }
 }
 
-@Composable private fun LocationControls(position: MapLocationState, denied: Boolean, locate: () -> Unit, showButton: Boolean = true) {
+@Composable private fun MapAccess(position: MapLocationState, denied: Boolean, requestPermission: () -> Unit) {
     val context = LocalContext.current
-    Txt(if (denied) "Izin lokasi ditolak." else position.message, 11, color = Muted)
-    if (showButton) TextButton(onClick = locate) { Txt("Lokasi saya", 12, true, Deep) }
-    if (denied || position.gpsDisabled) TextButton(onClick = {
-        context.startActivity(if (denied) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-            else Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-    }) { Txt(if (denied) "Pengaturan izin aplikasi" else "Pengaturan lokasi", 12, true, Deep) }
+    when {
+        denied -> TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Txt("Izin lokasi", 13, true, Deep) }
+        !context.hasMapLocationPermission() -> TextButton(onClick = requestPermission) { Txt("Izinkan lokasi", 13, true, Deep) }
+        position.gpsDisabled -> TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Txt("Aktifkan GPS", 13, true, Deep) }
+        else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+    }
 }
 
 private suspend fun <T> conditionsResult(load: suspend () -> T): Result<T> = try {
@@ -464,7 +501,6 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
 @Composable private fun WeatherPair(weather: Result<BogorWeather>?, air: Result<AirReading>?) {
     val period = weather?.getOrNull()?.selected
     val reading = air?.getOrNull()
-    val band = reading?.let { pm25Band(it.pm25) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Plate(Modifier.weight(1f).fillMaxHeight()) {
@@ -476,31 +512,25 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
                     Txt(period.description, 11, true)
                     Spacer(Modifier.weight(1f))
                     Gap(6)
-                    Txt("Paledang · BMKG", 10, color = Muted)
+                    Txt("Prakiraan Paledang · BMKG", 10, color = Muted)
                     Txt("${period.time.format(forecastTime)} WIB", 10, color = Muted)
-                } else Txt(if (weather == null) "Memuat…" else "Data belum tersedia", 11, true)
+                } else Txt(if (weather == null) "Memuat…" else "Prakiraan saat ini belum tersedia atau basi", 11, true)
             }
         }
         Plate(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxHeight().padding(11.dp)) {
                 ConditionsCardTitle("Kualitas udara", R.drawable.v3_air)
                 Gap(6)
-                if (reading != null && band != null) {
-                    val value = NumberFormat.getNumberInstance(indonesia).format(reading.pm25)
-                    Txt(value, 22, true)
-                    Txt("PM2.5 · µg/m³", 10, color = Muted)
-                    Gap(4)
-                    val statusColor = when (band.status) {
-                        "Bersih" -> Deep
-                        "Waspada" -> Color(0xFF835000)
-                        else -> Color(0xFF9A2D22)
-                    }
-                    Txt(band.status, 12, true, statusColor)
-                } else Txt(if (air == null) "Memuat…" else "Data belum tersedia", 11, true)
+                if (reading != null) {
+                    Txt("AQI ${reading.aqi}", 22, true)
+                    Txt(reading.category, 12, true)
+                    GoogleAirSource()
+                    Txt("${reading.measuredAt.format(forecastTime)} WIB", 10, color = Muted)
+                } else Txt(if (air == null) "Memuat kualitas udara…" else "Kualitas udara belum tersedia", 11, true)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { showGuide = true }, contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.heightIn(min = 48.dp)) {
-                    Txt("Panduan", 12, true, Deep)
+                    Txt("Sumber data", 12, true, Deep)
                 }
             }
         }
@@ -510,22 +540,24 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
         title = { Txt("Panduan kualitas udara", 19, true) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (reading != null && band != null) {
-                    Txt("${band.status} · ${band.category}", 13, true)
-                    Txt("BMKG Cibeureum, Kabupaten Bogor", 11, color = Muted)
-                    Txt(reading.measuredAt.format(forecastTime), 11, color = Muted)
-                    Gap(12)
-                }
-                Txt("Rentang PM2.5 dalam µg/m³", 12, true)
-                Pm25Band.entries.forEach { level ->
+                Txt("Pusat Kota Bogor · Universal Air Quality Index", 13, true)
+                if (reading != null) {
+                    Txt("AQI ${reading.aqi} · ${reading.category}", 13, true)
+                    Txt("${reading.measuredAt.format(forecastTime)} WIB", 11, color = Muted)
                     Gap(8)
-                    Txt("${level.range} · ${level.category}", 12, true)
-                    Txt(level.advice, 11, color = Muted)
                 }
+                if (reading != null) GoogleAirSource()
+                Txt("Data untuk pusat kota, bukan bacaan dari posisi GPS kamu. SAHAYA tidak mengirim lokasi driver untuk kartu ini.", 12)
+
             }
         },
         confirmButton = { TextButton(onClick = { showGuide = false }) { Txt("Tutup", 13, true, Deep) } }
     )
+}
+
+@Composable private fun GoogleAirSource() {
+    Text("Google Maps", fontSize = 12.sp, fontWeight = FontWeight.Normal, color = Color(0xFF1F1F1F), maxLines = 1)
+    Txt("Source: Includes air quality data from Google", 10, color = Muted)
 }
 
 @Composable private fun ConditionsCardTitle(title: String, art: Int) {
@@ -537,135 +569,69 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
 
 @Composable private fun Header(title: String, sub: String) { Txt(title, 30, true); Gap(4); Txt(sub, 12, color = Muted); Gap(16) }
 @Composable private fun Conditions(weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?, refresh: () -> Unit) {
-    Header("Kondisi", "Prakiraan BMKG untuk Paledang, Bogor Tengah")
-    WeatherPair(weather, air)
-    Gap(6)
-    val loaded = weather != null && air != null && fuel != null
-    TextButton(onClick = refresh, enabled = loaded) {
-        Txt("Perbarui data", 12, true, if (loaded) Deep else Muted)
+    val data = weather?.getOrNull()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt("Kondisi", 32, true)
+            val nowTime = java.time.LocalTime.now(TRIP_ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
+            Txt("Paledang, Bogor Tengah · $nowTime", 12, color = Muted)
+            if (data?.refreshFailed == true) Txt("Gagal memperbarui · Prakiraan sebelumnya", 11, color = Muted)
+        }
+        Art(R.drawable.v3_helmet, Modifier.size(47.dp).background(Pale, CircleShape))
     }
-    Gap(8)
-    Txt("Prakiraan berikutnya · Tiap 3 jam", 17, true); Gap(9)
-    val periods = weather?.getOrNull()?.upcoming.orEmpty()
-    if (periods.isEmpty()) Txt(if (weather == null) "Memuat prakiraan…" else "Prakiraan berikutnya belum tersedia.", 12, color = Muted)
-    else Plate(Modifier.fillMaxWidth()) {
-        periods.forEach { period ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Txt("${period.time.format(forecastTime)} WIB", 12)
+    Gap(13)
+    WeatherPair(weather, air)
+    Gap(15)
+    Txt("Prakiraan Berikutnya · Tiap 3 Jam", 16, true)
+    Gap(7)
+    val periods = data?.upcoming.orEmpty()
+    if (periods.isEmpty()) ReferenceCard(Modifier.fillMaxWidth()) {
+        Txt(if (weather == null) "Memuat prakiraan…" else "Prakiraan berikutnya belum tersedia.", 12, color = Muted, modifier = Modifier.padding(12.dp))
+    } else ReferenceCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            periods.take(3).forEach { period ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Txt(period.time.format(DateTimeFormatter.ofPattern("HH.mm")), 13, true)
+                    if (period.description.contains("hujan", true)) NavGlyph(13, Color(0xFF37759A))
+                    else Art(R.drawable.v3_weather, Modifier.size(24.dp))
+                    Txt("${period.temperature}°C", 17, true)
                     Txt(period.description, 11, color = Muted)
                 }
-                Txt("${period.temperature}°C", 13, true)
             }
         }
     }
-    Gap(18)
-    Txt("Harga BBM Jawa Barat", 17, true); Gap(6)
+    Gap(14)
     val prices = fuel?.getOrNull()
-    if (prices == null) {
-        Txt(if (fuel == null) "Memuat harga…" else "Harga belum tersedia. Coba perbarui data.", 12, color = Muted)
-    } else {
-        Txt("HargaBensin.id · ${prices.updated.format(priceDate)}", 11, color = Muted)
-        Gap(9)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt("Harga BBM Jawa Barat", 18, true)
+            Txt(prices?.let { "HargaBensin.id · ${it.updated.format(priceDate)}" } ?: "HargaBensin.id", 11, color = Muted)
+        }
+        Art(R.drawable.v3_fuel, Modifier.size(54.dp, 40.dp))
+    }
+    Gap(5)
+    if (prices == null) Txt(if (fuel == null) "Memuat harga…" else "Harga belum tersedia. Coba perbarui data.", 12, color = Muted)
+    else {
         val rupiah = NumberFormat.getIntegerInstance(indonesia)
-        Plate(Modifier.fillMaxWidth()) {
-            prices.prices.forEach { price ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Art(R.drawable.v3_fuel, Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
+        val colors = listOf(0xFFCDE9C5, 0xFFCFE0FA, 0xFFCAF1DA, 0xFFFFD5CF, 0xFFD8E6D6)
+        ReferenceCard(Modifier.fillMaxWidth()) {
+            prices.prices.sortedWith(compareBy<FuelPrice> { it.brand != "Pertamina" }.thenBy { it.rupiah }).forEachIndexed { i, price ->
+                if (i != 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = Line)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Txt(price.product, 12, true)
-                        Txt(price.brand, 10, color = Muted)
+                        Box(Modifier.background(Color(colors[i % colors.size]), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 3.dp)) { Txt(price.product, 12) }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Txt("Rp${rupiah.format(price.rupiah)}/L", 12, true)
+                    Spacer(Modifier.width(6.dp))
+                    Txt("Rp${rupiah.format(price.rupiah)}/L", 13, true)
                 }
             }
         }
     }
+    TextButton(onClick = refresh, enabled = weather != null && air != null && fuel != null) { Txt("Perbarui data", 12, true, Deep) }
 }
 
-@Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit) {
-    val context = LocalContext.current
-    val tracking by DriveTracking.status.collectAsState()
-    val active = tracking == TrackingStatus.Waiting || tracking == TrackingStatus.Ready
-    var historyChange by remember { mutableIntStateOf(0) }
-    DisposableEffect(prefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key?.startsWith("movement_") == true) historyChange++
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    val history = remember(prefs, historyChange) {
-        prefs.all.mapNotNull { (key, value) ->
-            if (!key.startsWith("movement_") || value !is Long || value <= 0) null
-            else runCatching { java.time.LocalDate.parse(key.removePrefix("movement_")) to value }.getOrNull()
-        }.sortedByDescending { it.first }
-    }
-    val service = Intent(context, DriveTracking::class.java)
-    val start = {
-        try {
-            ContextCompat.startForegroundService(context, service)
-        } catch (_: SecurityException) {
-            info("Aktifkan izin lokasi presisi untuk mencatat perjalanan.")
-        } catch (_: IllegalStateException) {
-            info("Buka layar Kinerja lalu coba aktifkan pencatatan lagi.")
-        }
-        Unit
-    }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) start()
-        else info("Pencatatan perjalanan memerlukan izin lokasi presisi.")
-    }
-    val requestLocation = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) start()
-        else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed && context.canNotify()) requestLocation()
-        else info("Aktifkan notifikasi Sahaya di pengaturan Android agar status pencatatan terlihat.")
-    }
-    Header("Kinerja", "Perkiraan waktu bergerak pada jadwal kerja")
-    Plate(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Txt(tracking.label, 14, true)
-            Gap(6)
-            Txt("GPS mencatat perkiraan waktu bergerak. Durasi order, waktu menunggu, dan rehat tidak diukur.", 12, color = Muted)
-            Gap(6)
-            if (active) TextButton(onClick = { context.stopService(service) }) { Txt("Hentikan pencatatan", 13, true, Deep) }
-            else TextButton(onClick = {
-                if (context.canNotify()) requestLocation()
-                else if (Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else openNotificationSettings(context)
-            }) { Txt("Aktifkan pencatatan otomatis", 13, true, Deep) }
-        }
-    }
-    Gap(18)
-    Txt("Riwayat perjalanan", 17, true)
-    Gap(8)
-    if (history.isEmpty()) Txt("Riwayat akan terisi setelah perjalanan pertama tercatat.", 12, color = Muted)
-    else history.take(30).forEach { (date, duration) ->
-        val minutes = duration / 60_000
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Txt(date.format(priceDate), 13)
-            Txt(if (minutes == 0L) "< 1 mnt" else "${minutes / 60} jam ${minutes % 60} mnt", 13, true)
-        }
-        HorizontalDivider(color = Line)
-    }
-    val legacyDuration = prefs.getLong("lastWork", -1L)
-    if (legacyDuration >= 0L) {
-        Gap(14)
-        Txt("Catatan kerja sebelumnya · ${legacyDuration / 60_000} menit", 12, color = Muted)
-    }
+@Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?) {
+    TripPerformance(prefs, info, location)
 }
 
 private fun openNotificationSettings(context: android.content.Context) {
@@ -694,11 +660,13 @@ private fun openNotificationSettings(context: android.content.Context) {
         canNotify = allowed && context.canNotify()
         ScheduleReminder.sync(context)
     }
-    Plate(Modifier.fillMaxWidth()) {
+    Column {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).background(Pale, CircleShape), contentAlignment = Alignment.Center) { NavGlyph(5, Deep) }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Txt("Pengingat jadwal kerja", 13, true)
-                Txt(if (enabled && !canNotify) "Izinkan notifikasi di pengaturan Android." else "Notifikasi saat jadwal kerja dimulai.", 11, color = Muted)
+                Txt("Pengingat Kerja", 13, true)
+                Txt(if (enabled && !canNotify) "Izinkan notifikasi di pengaturan Android." else if (enabled) "Aktif · 30 & 5 menit sebelum shift" else "Nonaktif · 30 & 5 menit sebelum shift", 11, color = Muted)
                 if (enabled && !canNotify) TextButton(onClick = { openNotificationSettings(context) }) {
                     Txt("Pengaturan notifikasi", 12, true, Deep)
                 }
@@ -711,176 +679,101 @@ private fun openNotificationSettings(context: android.content.Context) {
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-            }, modifier = Modifier.semantics { contentDescription = "Pengingat jadwal kerja" })
+            }, modifier = Modifier.semantics { contentDescription = "Pengingat sebelum kerja" })
         }
     }
     Gap(7)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Maps(
-    position: MapLocationState, locationRequest: Int, locate: () -> Unit, permissionDenied: Boolean,
-    places: Result<List<BogorPlace>>?, category: PlaceCategory, extras: PlaceExtrasStore, sim: SimulationState, selectCategory: (PlaceCategory) -> Unit
+    position: MapLocationState, locationRequest: Int, permissionDenied: Boolean,
+    nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore, sim: SimulationState,
+    consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit
 ) {
-    var selected by remember { mutableStateOf<PlaceDistance?>(null) }
-    var showPlaceSources by remember { mutableStateOf(false) }
-    var editingPlace by remember { mutableStateOf<BogorPlace?>(null) }
-    var cheapest by rememberSaveable { mutableStateOf(false) }
-    val location = position.location.takeUnless { sim.enabled }
-    val candidates = (if (sim.enabled) emptyList() else places?.getOrNull().orEmpty()) + extras.contributedPlaces(sim.enabled).filter { !sim.enabled || it.id.startsWith("demo:") }
-    val order = if (cheapest) compareBy<PlaceDistance> { extras.recordFor(it.place)?.price?.min ?: Long.MAX_VALUE }
-        .thenBy { extras.recordFor(it.place)?.price?.max ?: Long.MAX_VALUE }.thenBy { it.meters } else null
-    val nearby = nearbyPlaces(candidates, category,
-        if (sim.enabled) sim.latitude else location?.latitude ?: BOGOR_LAT,
-        if (sim.enabled) sim.longitude else location?.longitude ?: BOGOR_LON, order)
     var attempt by remember { mutableIntStateOf(0) }
-    var resetRequest by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(attempt, loading) {
-        if (loading) { delay(25_000); if (loading) { failed = true; loading = false } }
-    }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Txt("Maps", 27, true); Chip(if (sim.enabled) "Kota Bogor · Simulasi" else "Kota Bogor")
-        }
-        Gap(10)
-        Box(Modifier.fillMaxWidth().weight(1.4f).clip(RoundedCornerShape(17.dp)).background(Pale)) {
+        Txt(if (sim.enabled) "Maps · Simulasi" else "Maps",27,true)
+        Gap(8)
+        Box(Modifier.fillMaxWidth().weight(1f).heightIn(min=200.dp).clip(RoundedCornerShape(17.dp)).background(Pale)) {
             key(attempt) {
-                BogorMap(resetRequest, modifier = Modifier.fillMaxSize(),
-                    places = nearby.places, onPlaceClick = { selected = it },
-                    simulatedPosition = if (sim.enabled) sim.latitude to sim.longitude else null,
-                    location = location, locateRequest = locationRequest,
-                    onLoaded = { loading = false; failed = false },
-                    onError = { loading = false; failed = true })
+                SahayaGoogleMap(0, { failed=false }, { failed=true }, shown,selectPlace,Modifier.fillMaxSize(),
+                    location=position.location.takeUnless { sim.enabled },locateRequest=locationRequest,
+                    simulatedPosition=if (sim.enabled) sim.latitude to sim.longitude else null)
             }
-            if (loading || failed) Plate(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    if (loading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Deep, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp)); Txt("Memuat peta…", 13)
-                        }
-                    } else {
-                        Txt("Peta belum bisa dimuat.", 14, true)
-                        Txt("Periksa koneksi internet, lalu coba lagi.", 12, color = Muted)
-                        TextButton(onClick = { failed = false; loading = true; attempt++ }) { Txt("Coba lagi", 13, true, Deep) }
-                    }
-                }
-            }
+            if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = locate, enabled = !sim.enabled, modifier = Modifier.weight(1f)) { Txt("Lokasi saya", 13, true, Deep) }
-            TextButton(onClick = { resetRequest++ }, modifier = Modifier.weight(1f)) { Txt("Kota Bogor", 13, true, Deep) }
+        Gap(8)
+        Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState())) {
+            HomePlaces(nearby,shown,extras,sim.enabled,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12)
         }
-        if (!sim.enabled) LocationControls(position, permissionDenied, locate, showButton = false)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaceCategory.entries.forEach { type ->
-                FilterChip(selected = category == type, onClick = { selectCategory(type) },
-                    label = { Txt(type.label, 12, true) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mint))
-            }
-            FilterChip(selected = cheapest, onClick = { cheapest = !cheapest }, label = { Txt("Termurah", 12, true) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mint))
-        }
-        Txt("${if (sim.enabled) "Dekat driver simulasi" else if (location == null) "Sekitar pusat Bogor" else "Dekat posisi driver"} · ${nearby.radiusKm} km", 12, true)
-        Gap(4)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (nearby.places.isEmpty()) item {
-                Txt(when {
-                    places == null -> "Memuat daftar tempat…"
-                    places.isFailure -> "Daftar tempat belum bisa dibuka."
-                    else -> "Belum ada ${category.label.lowercase()} terdata dalam ${nearby.radiusKm} km."
-                }, 12, color = Muted)
-            }
-            items(nearby.places, key = { it.place.id }) { result ->
-                Plate(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).clickable(role = Role.Button) {
-                    selected = result
-                }) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Txt(result.place.name, 13, true)
-                        Txt(distanceLabel(result.meters), 11, color = Muted)
-                        Txt(priceLabel(extras, result.place), 11, true, Deep)
-                    }
-                }
-            }
-        }
-        Gap(4)
-        Txt("Data tempat · Overture Maps dan © OpenStreetMap", 10, color = Muted,
-            modifier = Modifier.clickable(role = Role.Button) { selected = null; showPlaceSources = true })
-    }
-    if (showPlaceSources) AlertDialog(onDismissRequest = { showPlaceSources = false },
-        title = { Txt("Sumber data tempat", 18, true) },
-        text = { Txt("Overture Maps Foundation · ODbL 1.0 untuk basis data gabungan dengan © OpenStreetMap contributors. Rincian sumber, tanggal ekstraksi, dan lisensi tersedia di dokumentasi Sahaya.", 13) },
-        confirmButton = { TextButton(onClick = { showPlaceSources = false }) { Txt("Tutup", 13, true) } })
-    selected?.let { result ->
-        PlaceDetailsDialog(result, extras, location, { selected = null }) {
-            selected = null
-            editingPlace = result.place
-        }
-    }
-    editingPlace?.let { place ->
-        PlaceContributionDialog(extras, place, place.latitude, place.longitude, sim.enabled) { editingPlace = null }
     }
 }
 
-private fun distanceLabel(meters: Double): String {
+internal fun distanceLabel(meters: Double): String {
     val number = NumberFormat.getNumberInstance(indonesia).apply {
         maximumFractionDigits = if (meters < 1000) 0 else 1
     }
-    val distance = if (meters < 1000) "${number.format(meters)} m" else "${number.format(meters / 1000)} km"
-    return "Jarak perkiraan $distance"
+    return if (meters < 1000) "${number.format(meters)} m" else "${number.format(meters / 1000)} km"
 }
 
-@Composable private fun Settings(p: ProfileDraft, prefs: SharedPreferences, edit: (Int) -> Unit, info: (String) -> Unit, openDev: () -> Unit) {
-    val context = LocalContext.current
+@Composable private fun Settings(p: ProfileDraft, prefs: SharedPreferences, edit: (Int) -> Unit, info: (String) -> Unit,
+    placesConsent: Boolean, revokePlacesConsent: () -> Unit, openDev: () -> Unit) {
     val apps = appsOptions.filterIndexed { index, _ -> p.apps and (1 shl index) != 0 }
     val workDays = days.filterIndexed { index, _ -> p.days and (1 shl index) != 0 }
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
     Header("Pengaturan", "Kelola profil, jadwal, dan izin aplikasi")
-    if (DevSimulation.isAvailable(context)) {
-        SettingSection("Uji aplikasi") {
-            SettingRow("Mode Dev", "Joystick, percepat waktu, dan uji notifikasi", 7, openDev)
+    ReferenceCard(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { detail = "Profil Driver" }) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(R.drawable.v3_helmet, Modifier.size(69.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Txt(p.name.ifBlank { "Profil Driver" }, 22, true)
+                Txt(listOfNotNull(p.area, tenureOptions.getOrNull(p.tenure)).joinToString(" · "), 12, color = Muted)
+            }
+            NavGlyph(14, Muted)
         }
     }
-
-    SettingSection("Profil driver") {
-        SettingRow("Nama panggilan", p.name.ifBlank { "Tambahkan nama" }, 6) { edit(1) }
-        HorizontalDivider(color = Line)
-        SettingRow("Usia", ageOptions.getOrNull(p.age) ?: "Opsional", 6) { edit(2) }
-        HorizontalDivider(color = Line)
-        SettingRow("Aplikasi ojol", apps.joinToString(", ").ifBlank { "Pilih aplikasi" }, 4) { edit(3) }
-        HorizontalDivider(color = Line)
-        SettingRow("Pengalaman", tenureOptions.getOrNull(p.tenure) ?: "Pilih lama pengalaman", 7) { edit(4) }
+    Gap(13)
+    SettingSection("Profil & Kerja") {
+        SettingRow("Profil Driver", "Nama panggilan & usia", 6) { detail = "Profil Driver" }
+        SettingRow("Aplikasi Ojol", apps.joinToString(", ").ifBlank { "Pilih aplikasi" }, 4) { edit(3) }
+        SettingRow("Jadwal & Wilayah", "${p.area} · ${workDays.joinToString(", ")} · ${p.start}–${p.end}", 7) { detail = "Jadwal & Wilayah" }
     }
-
-    SettingSection("Jadwal dan wilayah") {
-        SettingRow("Wilayah kerja", p.area, 3) { edit(5) }
-        HorizontalDivider(color = Line)
-        SettingRow("Hari dan jam kerja", "${workDays.joinToString(", ")} · ${p.start}–${p.end}", 7) { edit(6) }
+    SettingSection("Notifikasi & Izin") {
+        ReminderSetting(prefs)
+        SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
-
-    Txt("Notifikasi", 15, true)
-    Gap(8)
-    ReminderSetting(prefs)
-    Gap(14)
-
-    SettingSection("Izin dan privasi") {
-        SettingRow("Izin lokasi", "Kelola akses lokasi di Android", 3) {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")))
-        }
-        HorizontalDivider(color = Line)
-        SettingRow("Penggunaan data lokasi", "Peta, petunjuk jalan, dan waktu bergerak", 6) {
-            info("Beranda dan Maps memakai posisi perangkat selama layar terbuka. Jika kamu mengaktifkan pencatatan di Kinerja, Sahaya membaca GPS di latar belakang dengan notifikasi aktif. Hanya durasi bergerak yang disimpan di perangkat. Saat membuka petunjuk jalan via web, koordinat awal dipakai untuk membuat rute.")
-        }
+    DevSetting(openDev)
+    detail?.let { name ->
+        AlertDialog(onDismissRequest = { detail = null }, title = { Txt(name, 20, true) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                when (name) {
+                    "Profil Driver" -> {
+                        SettingRow("Nama panggilan", p.name.ifBlank { "Tambahkan nama" }, 6) { detail = null; edit(1) }
+                        SettingRow("Usia", ageOptions.getOrNull(p.age) ?: "Opsional", 6) { detail = null; edit(2) }
+                        SettingRow("Pengalaman", tenureOptions.getOrNull(p.tenure) ?: "Belum diisi", 7) { detail = null; edit(4) }
+                    }
+                    "Jadwal & Wilayah" -> {
+                        SettingRow("Wilayah kerja", p.area, 3) { detail = null; edit(5) }
+                        SettingRow("Hari dan jam kerja", "${workDays.joinToString(", ")} · ${p.start}–${p.end}", 7) { detail = null; edit(6) }
+                    }
+                    else -> {
+                        SahayaPermissionPanel()
+                        Txt("Rute GPS bersifat opsional dan disimpan di HP. Atur penyimpanan atau hapus rute lewat Kinerja. Pencarian Google hanya mengirim titik yang dibulatkan setelah kamu setuju.", 12)
+                        if (placesConsent) TextButton(onClick = revokePlacesConsent) { Txt("Cabut persetujuan pencarian Google", 12, true, Deep) }
+                    }
+                }
+            } }, confirmButton = { TextButton(onClick = { detail = null }) { Txt("Tutup", 13, true, Deep) } })
     }
 }
 
 @Composable private fun SettingSection(title: String, rows: @Composable ColumnScope.() -> Unit) {
-    Txt(title, 15, true)
-    Gap(8)
-    Plate(Modifier.fillMaxWidth(), content = rows)
-    Gap(18)
+    ReferenceCard(Modifier.fillMaxWidth()) {
+        Txt(title, 15, true, Deep, Modifier.padding(start = 13.dp, top = 13.dp, bottom = 3.dp))
+        rows()
+    }
+    Gap(13)
 }
 
 @Composable private fun SettingRow(label: String, desc: String, glyph: Int, click: () -> Unit) {
@@ -897,11 +790,11 @@ private fun distanceLabel(meters: Double): String {
             Txt(label, 13, true)
             Txt(desc, 11, color = Muted)
         }
-        Txt("›", 20, true, Deep)
+        NavGlyph(14, Muted)
     }
 }
 
-@Composable private fun NavGlyph(id: Int, color: Color) {
+@Composable internal fun NavGlyph(id: Int, color: Color) {
     Canvas(Modifier.size(19.dp)) {
         val u = size.width / 20f
         fun point(a: Float,b: Float) = Offset(a*u,b*u)
@@ -912,6 +805,23 @@ private fun distanceLabel(meters: Double): String {
             2 -> { line(2 to 18,18 to 18); line(4 to 15,4 to 9); line(10 to 15,10 to 3); line(16 to 15,16 to 7) }
             3 -> { line(10 to 19,4 to 11,4 to 6,7 to 2,13 to 2,16 to 6,16 to 11,10 to 19); drawCircle(color,2*u,point(10f,8f)) }
             4 -> for (a in listOf(3f, 12f)) for (b in listOf(3f, 12f)) drawRoundRect(color, topLeft = point(a,b), size = androidx.compose.ui.geometry.Size(5*u, 5*u), cornerRadius = androidx.compose.ui.geometry.CornerRadius(u))
+            5 -> { line(3 to 15,5 to 13,5 to 8,7 to 5,13 to 5,15 to 8,15 to 13,17 to 15,3 to 15); line(8 to 18,12 to 18); line(10 to 3,10 to 5) }
+            10 -> { line(8 to 2,12 to 2,13 to 5,16 to 5,18 to 8,16 to 10,18 to 13,16 to 16,13 to 16,12 to 18,8 to 18,7 to 16,4 to 16,2 to 13,4 to 10,2 to 8,4 to 5,7 to 5,8 to 2); drawCircle(color,3*u,point(10f,10f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5f*u)) }
+            11 -> { line(10 to 2,17 to 5,16 to 12,14 to 15,10 to 18,6 to 15,4 to 12,3 to 5,10 to 2); drawCircle(color,2*u,point(10f,9f)) }
+            12 -> { line(2 to 8,7 to 8,14 to 4,14 to 16,7 to 12,2 to 12,2 to 8); line(5 to 12,7 to 17); line(17 to 8,19 to 7); line(17 to 12,19 to 13) }
+            13 -> { line(2 to 10,2 to 8,5 to 6,7 to 3,11 to 3,14 to 6,17 to 6,19 to 9,17 to 11,3 to 11,2 to 10); line(6 to 14,5 to 17); line(11 to 14,10 to 17); line(16 to 14,15 to 17) }
+            16 -> { val shell=Path().apply { moveTo(3*u,16*u); quadraticTo(0*u,10*u,4*u,5*u); quadraticTo(9*u,0*u,15*u,5*u); quadraticTo(19*u,8*u,19*u,17*u); quadraticTo(12*u,19*u,3*u,16*u); close() }; drawPath(shell,color); val visor=Path().apply { moveTo(18*u,7*u); quadraticTo(9*u,8*u,9*u,10*u); quadraticTo(11*u,14*u,19*u,14*u) }; drawPath(visor,Color.White,style=androidx.compose.ui.graphics.drawscope.Stroke(1.1f*u)); drawCircle(Color.White,0.65f*u,point(6.5f,10f)) }
+            17 -> {
+                val star = Path().apply {
+                    moveTo(10*u, 1*u); lineTo(12.8f*u, 6.8f*u); lineTo(19*u, 7.6f*u)
+                    lineTo(14.5f*u, 12*u); lineTo(15.6f*u, 18.3f*u); lineTo(10*u, 15.3f*u)
+                    lineTo(4.4f*u, 18.3f*u); lineTo(5.5f*u, 12*u); lineTo(1*u, 7.6f*u)
+                    lineTo(7.2f*u, 6.8f*u); close()
+                }
+                drawPath(star, color)
+            }
+            15 -> line(5 to 8,10 to 13,15 to 8)
+            14 -> line(8 to 5,13 to 10,8 to 15)
             6 -> { drawCircle(color,3*u,point(10f,6f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5f*u)); line(4 to 17,4 to 14,7 to 11,13 to 11,16 to 14,16 to 17) }
             7 -> { drawCircle(color,8*u,point(10f,10f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5f*u)); line(10 to 5,10 to 10,14 to 12) }
             8 -> { line(4 to 2,4 to 8,7 to 10,10 to 8,10 to 2); line(7 to 2,7 to 18)

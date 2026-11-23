@@ -1,0 +1,95 @@
+package id.sahaya.app
+import android.content.Context
+import androidx.room.*
+
+@Entity(tableName = "shift_state")
+internal data class TripShift(@PrimaryKey val id: Long, val generation: String, val phase: String,
+    val activeMs: Long, val movingMs: Long, val lastSegment: Long, val lastWall: Long,
+    val workNoticeClaimed: Boolean, val localStartDay: String)
+@Entity(tableName = "trip_points", indices = [Index(value = ["day", "id"])])
+internal data class TripPoint(@PrimaryKey(autoGenerate = true) val id: Long = 0, val shift: Long,
+    val day: String, val segment: Long, val wall: Long, val elapsed: Long, val lat: Double, val lon: Double)
+@Entity(tableName = "trip_day_totals")
+internal data class TripDayTotal(@PrimaryKey val day: String, val workMs: Long)
+@Entity(tableName = "rest_notice")
+internal data class TripNotice(@PrimaryKey val shift: Long, val state: String, val createdWall: Long)
+
+@Dao
+internal abstract class TripDao {
+    @Query("UPDATE shift_state SET phase='INTERRUPTED' WHERE phase='ACTIVE'") abstract suspend fun interruptActive()
+    @Query("SELECT * FROM rest_notice WHERE state != 'ACK'") abstract suspend fun pendingNotices(): List<TripNotice>
+    @Query("SELECT day FROM trip_points UNION SELECT day FROM trip_day_totals ORDER BY day DESC") abstract fun days(): kotlinx.coroutines.flow.Flow<List<String>>
+    @Query("SELECT * FROM trip_points WHERE day=:day ORDER BY id") abstract fun watchDay(day: String): kotlinx.coroutines.flow.Flow<List<TripPoint>>
+    @Query("SELECT workMs FROM trip_day_totals WHERE day=:day") abstract fun watchWork(day: String): kotlinx.coroutines.flow.Flow<Long?>
+    @Query("SELECT workMs FROM trip_day_totals WHERE day=:day") abstract suspend fun work(day: String): Long?
+    @Upsert abstract suspend fun putDayTotal(value: TripDayTotal)
+    @Query("DELETE FROM trip_day_totals WHERE day < :cutoff") abstract suspend fun purgeDailyWork(cutoff: String)
+    @Query("DELETE FROM trip_day_totals WHERE day=:day") abstract suspend fun deleteDailyWork(day: String)
+    @Query("DELETE FROM trip_day_totals") abstract suspend fun deleteAllDailyWork()
+    @Query("UPDATE shift_state SET phase=:phase WHERE phase='ACTIVE'") abstract suspend fun closeAll(phase: String)
+    @Query("SELECT * FROM shift_state WHERE id=:id") abstract suspend fun shift(id: Long): TripShift?
+    @Upsert abstract suspend fun putShift(value: TripShift)
+    @Insert abstract suspend fun addPoint(value: TripPoint)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addNotice(value: TripNotice): Long
+    @Query("SELECT * FROM rest_notice WHERE shift=:id") abstract suspend fun notice(id: Long): TripNotice?
+    @Query("UPDATE rest_notice SET state=:state WHERE shift=:id AND state != 'ACK'")
+    abstract suspend fun markNotice(id: Long, state: String)
+    @Query("SELECT * FROM trip_points WHERE day=:day ORDER BY id") abstract suspend fun points(day: String): List<TripPoint>
+    @Query("DELETE FROM trip_points WHERE day < :cutoff") abstract suspend fun purgePoints(cutoff: String)
+    @Query("DELETE FROM trip_points WHERE day=:day") abstract suspend fun deleteDay(day: String)
+    @Query("DELETE FROM rest_notice WHERE shift IN (SELECT id FROM shift_state WHERE localStartDay < :cutoff AND phase != 'ACTIVE')")
+    abstract suspend fun purgeNotices(cutoff: String)
+    @Query("DELETE FROM shift_state WHERE localStartDay < :cutoff AND phase != 'ACTIVE'")
+    abstract suspend fun purgeShifts(cutoff: String)
+    @Query("DELETE FROM trip_points") abstract suspend fun deletePoints()
+    @Query("DELETE FROM rest_notice") abstract suspend fun deleteNotices()
+    @Query("DELETE FROM shift_state") abstract suspend fun deleteShifts()
+
+    @Transaction open suspend fun purge(cutoff: String) {
+        purgePoints(cutoff); purgeDailyWork(cutoff); purgeNotices(cutoff); purgeShifts(cutoff)
+    }
+    @Query("UPDATE shift_state SET phase=:phase WHERE id=:id AND generation=:gen AND phase='ACTIVE'")
+    abstract suspend fun closeActive(id: Long, gen: String, phase: String): Int
+    @Query("UPDATE rest_notice SET state='ACK' WHERE createdWall >= :startWall AND createdWall < :endWall")
+    abstract suspend fun acknowledgeNoticesForDay(startWall: Long, endWall: Long)
+    @Transaction open suspend fun eraseDay(day: String, startWall: Long, endWall: Long) {
+        require(endWall > startWall)
+        deleteDay(day); deleteDailyWork(day); acknowledgeNoticesForDay(startWall, endWall)
+    }
+    @Transaction open suspend fun eraseAll() { deletePoints(); deleteAllDailyWork(); deleteNotices(); deleteShifts() }
+    @Transaction open suspend fun applyCapture(id: Long, gen: String, step: CaptureStep): Boolean {
+        val old = shift(id) ?: return false
+        if (old.phase != "ACTIVE" || gen != old.generation) return false
+        val n = step.next
+        if (step.point != null && (n.last?.wall ?: 0) <= old.lastWall) return false
+        // Calls are serialized by the service. Defensive check for stale replay.
+        if (n.activeMs < old.activeMs || n.last?.wall?.let { it < old.lastWall } == true) return false
+        val emit = step.notice && !old.workNoticeClaimed
+        step.point?.let { addPoint(TripPoint(shift = id, day = it.dayKey, segment = n.segment,
+            wall = it.wall, elapsed = it.elapsed, lat = it.lat, lon = it.lon)) }
+        n.last?.let { last ->
+            splitTripWork(last.wall, n.activeMs - old.activeMs).forEach { (day, increment) ->
+                putDayTotal(TripDayTotal(day, (work(day) ?: 0L) + increment))
+            }
+        }
+        if (emit) addNotice(TripNotice(id, "PENDING", n.last?.wall ?: old.lastWall))
+        putShift(old.copy(activeMs = n.activeMs, movingMs = n.movingMs, lastSegment = n.segment,
+            lastWall = n.last?.wall ?: old.lastWall, workNoticeClaimed = old.workNoticeClaimed || emit))
+        return true
+    }
+}
+@Database(entities = [TripShift::class, TripPoint::class, TripNotice::class, TripDayTotal::class], version = 2, exportSchema = true)
+internal abstract class TripDatabase : RoomDatabase() {
+    abstract fun trips(): TripDao
+    companion object {
+        internal val migration1to2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS trip_day_totals (day TEXT NOT NULL PRIMARY KEY, workMs INTEGER NOT NULL)")
+            }
+        }
+        @Volatile private var instance: TripDatabase? = null
+        fun open(context: Context): TripDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, TripDatabase::class.java, "sahaya-trips.db").addMigrations(migration1to2).build().also { instance=it }
+        }
+    }
+}

@@ -51,7 +51,7 @@ internal data class ReminderEvent(
 
 /** Dispatch from the main thread (Activity lifecycle, GPS listener, or simulation scope). */
 internal object ReminderEvents {
-    const val WORK_THRESHOLD_MILLIS = WORK_REMINDER_MILLIS
+    const val WORK_THRESHOLD_MILLIS = TRIP_REST_MS
     const val ACTION_OPEN_REMINDER = "id.sahaya.app.OPEN_REMINDER"
     const val EXTRA_REMINDER_ID = "id.sahaya.app.REMINDER_ID"
     private const val CHANNEL = "driver_check_ins"
@@ -74,6 +74,11 @@ internal object ReminderEvents {
         return true
     }
 
+    fun offerTrip(context: Context, shift: Long, durationMillis: Long) {
+        enqueue(context, ReminderEvent(ReminderKind.Work,false,durationMillis,id="trip:$shift"))
+    }
+    fun reconcileTrips(context: Context, ids: Set<String>) = remove(context) { !it.simulated && it.kind==ReminderKind.Work && it.id !in ids }
+    fun clearReal(context: Context) = remove(context) { !it.simulated }
     fun onRealWork(context: Context, durationMillis: Long) = onWork(context, durationMillis, false)
     fun onRealStop(context: Context, lat: Double, lon: Double, durationMillis: Long) =
         onStop(context, lat, lon, durationMillis, false)
@@ -81,7 +86,10 @@ internal object ReminderEvents {
     fun clearRealStop(context: Context) = remove(context) { !it.simulated && it.kind == ReminderKind.Stop }
     fun clearSimulatedStop(context: Context) = remove(context) { it.simulated && it.kind == ReminderKind.Stop }
     fun clearSimulated(context: Context) = remove(context) { it.simulated }
-    fun dismiss(context: Context, id: String) = remove(context) { it.id == id }
+    fun dismiss(context: Context, id: String) {
+        if (id.startsWith("trip:")) TripNotices.acknowledge(context,id)
+        remove(context) { it.id==id }
+    }
 
     fun onSimulatedWork(context: Context, durationMillis: Long) {
         if (DevSimulation.isAvailable(context)) onWork(context, durationMillis, true)
@@ -139,6 +147,7 @@ internal object ReminderEvents {
                 .setContentIntent(open)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .build())
             posted += item.id
@@ -150,7 +159,7 @@ internal object ReminderEvents {
 
 /** Place above bottom navigation. Contributions are handed to the host only after a tap. */
 @Composable
-internal fun ReminderStrip(onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit) {
+internal fun ReminderStrip(onPlaces: ()->Unit, onPause: ()->Unit, onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit) {
     val context = LocalContext.current
     val pending by ReminderEvents.pending.collectAsState()
     val item = pending.firstOrNull() ?: return
@@ -163,6 +172,7 @@ internal fun ReminderStrip(onContribute: (lat: Double, lon: Double, sim: Boolean
             Text(item.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             Text(durationClock(item.durationMillis), style = MaterialTheme.typography.labelLarge)
             Text(item.kind.question, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (item.kind == ReminderKind.Work) TextButton(onClick={ dismiss(); onPlaces() }) { Text("Lihat tempat") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
                 TextButton(dismiss, modifier = Modifier.weight(1f)) {
@@ -170,6 +180,7 @@ internal fun ReminderStrip(onContribute: (lat: Double, lon: Double, sim: Boolean
                 }
                 Button(onClick = {
                     dismiss()
+                    if (item.kind == ReminderKind.Work) onPause()
                     if (item.kind == ReminderKind.Stop && item.latitude != null && item.longitude != null) {
                         onContribute(item.latitude, item.longitude, item.simulated)
                     }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <Button android:id="@+id/sahaya_google_close" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tutup detail Google"/>
+    <Button android:id="@+id/sahaya_google_external" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Buka Google Maps"/>
+    <TextView android:id="@+id/sahaya_google_detail_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="16dp" android:text="Memuat detail Google…"
+        android:accessibilityLiveRegion="polite" />
+    <androidx.fragment.app.FragmentContainerView android:id="@+id/sahaya_google_details_container"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+</LinearLayout>

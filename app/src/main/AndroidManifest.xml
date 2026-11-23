@@ -7,8 +7,13 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-  <application android:label="Sahaya" android:allowBackup="false" android:icon="@drawable/sahaya_mark" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" android:maxSdkVersion="28"/>
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+  <application android:label="Sahaya" android:allowBackup="false" android:fullBackupContent="@xml/trip_backup_rules" android:dataExtractionRules="@xml/trip_data_extraction_rules" android:icon="@drawable/sahaya_mark" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <meta-data android:name="com.google.android.geo.API_KEY" android:value="${MAPS_API_KEY}"/>
     <service android:name=".DriveTracking" android:exported="false" android:foregroundServiceType="location"/>
+    <receiver android:name=".VehicleTransitionReceiver" android:exported="false"/>
     <receiver android:name=".ScheduleReminder" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>

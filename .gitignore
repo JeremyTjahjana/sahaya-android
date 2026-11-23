@@ -18,3 +18,10 @@ keystore.properties
 *.key
 *.apk
 *.aab
+
+/.gradle-user/
+
+/*-red.log
+/*-green.log
+/build-dependencies.log
+/build-verification.log

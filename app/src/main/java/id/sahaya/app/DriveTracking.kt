@@ -1,148 +1,225 @@
 package id.sahaya.app
 
-import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Service
-import android.content.Intent
-import android.content.SharedPreferences
-import android.content.pm.PackageManager
+import android.app.*
+import android.content.*
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.IBinder
-import android.os.Looper
-import androidx.core.content.ContextCompat
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
+import android.os.*
+import com.google.android.gms.location.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.util.UUID
 
 internal fun ProfileDraft.workSchedule(): WorkSchedule = WorkSchedule(
-    java.time.DayOfWeek.entries.filter { days and (1 shl (it.value - 1)) != 0 }.toSet(),
-    java.time.LocalTime.parse(start), java.time.LocalTime.parse(end)
-)
-
+    java.time.DayOfWeek.entries.filter { days and (1 shl (it.value-1)) != 0 }.toSet(),
+    java.time.LocalTime.parse(start), java.time.LocalTime.parse(end))
 internal fun movementMillis(interval: Long, meters: Float, accuracy: Float): Long =
-    if (interval in 1..45_000 && accuracy <= 40f && meters >= maxOf(accuracy, interval * 0.0028f)) interval else 0L
+    if (interval in 1..45_000 && accuracy <= 40f && meters >= maxOf(accuracy,interval*0.0028f)) interval else 0
+private const val CHANNEL="drive_tracking"
+internal fun Context.trackingCanNotify() = canNotify() &&
+    getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
-internal enum class TrackingStatus(val label: String) {
-    Off("Pencatatan nonaktif"),
-    Waiting("Menunggu GPS"),
-    Ready("GPS aktif · Akan mencatat saat bergerak pada jadwal kerja"),
-    Error("GPS tidak tersedia. Aktifkan lokasi presisi lalu coba lagi.")
-}
+internal enum class TrackingStatus { Off, Waiting, Ready, Paused, Error }
 
-internal class DriveTracking : Service(), LocationListener {
+internal class DriveTracking : Service() {
     companion object {
-        val status = MutableStateFlow(TrackingStatus.Off)
-        const val STOP = "id.sahaya.app.STOP_DRIVE_TRACKING"
-        private const val CHANNEL = "drive_tracking"
-        private const val NOTIFICATION_ID = 71
+        val status=MutableStateFlow(TrackingStatus.Off)
+        const val STOP="id.sahaya.app.STOP_DRIVE_TRACKING"
+        const val PAUSE="id.sahaya.app.PAUSE_DRIVE_TRACKING"
+        const val FOREGROUND="foreground_tap"
+        const val AUTO="vehicle_event"
     }
-
-    private lateinit var manager: LocationManager
-    private lateinit var prefs: SharedPreferences
-    private var previous: Location? = null
-    private var listening = false
-    private val stopWindow = StopWindow()
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
+    private val prefs by lazy { getSharedPreferences("work",MODE_PRIVATE) }
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private val commands=Channel<suspend ()->Unit>(Channel.UNLIMITED)
+    private var client: FusedLocationProviderClient?=null
+    private var accepting=false
+    private var opening=false
+    private var destroyed=false
+    private var startEpoch=0L
+    private val startedWall=System.currentTimeMillis()
+    private val startedElapsed=SystemClock.elapsedRealtime()
+    private var bucket: TrackingBucket?=null
+    private var generation=""
+    private var state=CaptureState()
+    private val stopWindow=StopWindow()
+    private var timer: Job?=null
+    private val callback=object: LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            if (!accepting) return
+            result.locations.sortedBy { it.elapsedRealtimeNanos }.forEach { fix ->
+                commands.trySend { if (accepting) capture(fix) }
+            }
+        }
+    }
+    override fun onBind(intent: Intent?): IBinder?=null
     override fun onCreate() {
         super.onCreate()
-        manager = getSystemService(LocationManager::class.java)
-        prefs = getSharedPreferences("work", MODE_PRIVATE)
+        scope.launch {
+            for (command in commands) try { command() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { finish(TrackingStatus.Error) }
+        }
     }
-
-    @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
-            stopSelf()
+        when (intent?.action) {
+            STOP -> { accepting=false; TrackingStarter.setEnabled(this,false); return START_NOT_STICKY }
+            PAUSE -> { accepting=false; TrackingStarter.pause(this); return START_NOT_STICKY }
+        }
+        if (opening || accepting) return START_NOT_STICKY
+        if (intent==null || (intent.action!=FOREGROUND && intent.action!=AUTO)) { stopSelf(startId); return START_NOT_STICKY }
+        val auto=intent.action==AUTO
+        val at=intent.getLongExtra("event_elapsed",-1L)
+        val facts=trackingFacts(this,if (auto) StartOrigin.VehicleEvent else StartOrigin.Visible,
+            if (auto && at>=0) SystemClock.elapsedRealtime()-at else null)
+        val decision=trackingStart(facts)
+        if (decision!=StartDecision.Start || intent.getLongExtra("epoch",-1L)!=TripStore.epoch.get()) {
+            if (auto && decision==StartDecision.AskForTap) TrackingStarter.fallback(this)
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (listening) return START_NOT_STICKY
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
-            !manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            status.value = TrackingStatus.Error
-            stopSelf()
+        try { startForeground(71,notification()) }
+        catch (_: RuntimeException) {
+            status.value=TrackingStatus.Error
+            if (auto) TrackingStarter.fallback(this)
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        try {
-            startForeground(NOTIFICATION_ID, trackingNotification())
-            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10_000L, 0f, this, Looper.getMainLooper())
-            listening = true
-            status.value = TrackingStatus.Waiting
-        } catch (_: SecurityException) {
-            status.value = TrackingStatus.Error
-            stopSelf()
-        }
+        TrackingStarter.clearFallback(this)
+        startEpoch=TripStore.epoch.get()
+        status.value=TrackingStatus.Waiting
+        opening=true
+        commands.trySend { open(auto) }
         return START_NOT_STICKY
     }
-
-    override fun onLocationChanged(location: Location) {
-        if (!location.hasAccuracy() || location.accuracy > 40f) {
-            previous = null
-            stopWindow.sample(location.elapsedRealtimeNanos / 1_000_000, location.latitude, location.longitude, Float.NaN, false)
-            status.value = TrackingStatus.Waiting
+    @SuppressLint("MissingPermission")
+    private suspend fun open(auto: Boolean) {
+        if (!eligible() || (auto && (!hasBackgroundLocation() || !hasActivityPermission()))) {
+            finish(TrackingStatus.Error)
+            if (auto) TrackingStarter.fallback(this)
             return
         }
-        val last = previous
-        previous = location
-        status.value = TrackingStatus.Ready
-        if (last == null) return
-        val interval = (location.elapsedRealtimeNanos - last.elapsedRealtimeNanos) / 1_000_000
-        val duration = movementMillis(interval, last.distanceTo(location), maxOf(last.accuracy, location.accuracy))
-        val zone = ZoneId.systemDefault()
-        val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(location.time - duration / 2), zone)
-        val schedule = runCatching { prefs.profile().workSchedule() }.getOrNull() ?: return
-        val withinShift = schedule.includes(at)
-        val elapsed = location.elapsedRealtimeNanos / 1_000_000
-        if (!withinShift) {
-            stopWindow.reset()
-            ReminderEvents.clearRealStop(this)
-            return
+        if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
+        accepting=true; opening=false
+        val fused=LocationServices.getFusedLocationProviderClient(this)
+        client=fused
+        val request=LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY,10_000)
+            .setMinUpdateIntervalMillis(5_000).setMaxUpdateAgeMillis(0).build()
+        fused.requestLocationUpdates(request,callback,Looper.getMainLooper()).addOnFailureListener {
+            if (client!==fused || destroyed) return@addOnFailureListener
+            accepting=false
+            commands.trySend {
+                finish(TrackingStatus.Error)
+                if (auto) TrackingStarter.fallback(this)
+            }
         }
-        if (duration > 0L) ReminderEvents.clearRealStop(this)
-        stopWindow.sample(elapsed, location.latitude, location.longitude, location.accuracy, duration > 0L)?.let {
-            ReminderEvents.onRealStop(this, location.latitude, location.longitude, it)
+        timer=scope.launch {
+            while (isActive) {
+                delay(5_000)
+                commands.send { if (accepting && !ensureBucket(Instant.now())) finish(TrackingStatus.Error) }
+            }
         }
-        if (duration == 0L) return
-        val key = "movement_${at.toLocalDate()}"
-        val prior = prefs.getLong(key, 0L)
-        val total = prior + duration
-        prefs.edit().putLong(key, total).apply()
-        if (prior < WORK_REMINDER_MILLIS && total >= WORK_REMINDER_MILLIS) ReminderEvents.onRealWork(this, total)
     }
+    private fun eligible(): Boolean = !destroyed && startEpoch==TripStore.epoch.get() && prefs.trackingAllowed() &&
+        !DevSimulation.state.value.enabled && hasPreciseLocation() && trackingCanNotify() && isLocationEnabled() &&
+        wallClockStable(startedWall,startedElapsed,System.currentTimeMillis(),SystemClock.elapsedRealtime())
 
-    override fun onProviderDisabled(provider: String) {
-        status.value = TrackingStatus.Error
-        stopSelf()
+    private suspend fun ensureBucket(now: Instant): Boolean {
+        if (!eligible()) return false
+        val previous=bucket
+        val next=trackingBucket(now,prefs.shiftAt(now),previous)
+        if (previous==next) return true
+        val opened=TripStore.lock.withLock {
+            val dao=TripStore.ready(this)
+            if (!eligible()) return@withLock false
+            val prior=dao.shift(next.id)
+            previous?.let {
+                dao.closeActive(it.id,generation,"ENDED")
+                if (it.scheduled) dao.markNotice(it.id,"ACK")
+            }
+            if (!eligible()) return@withLock false
+            generation=UUID.randomUUID().toString()
+            bucket=next
+            state=CaptureState(activeMs=prior?.activeMs ?: 0,movingMs=prior?.movingMs ?: 0,
+                segment=prior?.lastSegment ?: 0,notified=!next.scheduled || prior?.workNoticeClaimed==true)
+            dao.putShift(TripShift(next.id,generation,"ACTIVE",state.activeMs,state.movingMs,state.segment,
+                prior?.lastWall ?: 0,prior?.workNoticeClaimed ?: false,next.day))
+            true
+        }
+        if (!opened || !eligible()) return false
+        if (next.scheduled) TripNotices.restore(this) else if (previous?.scheduled==true) TripNotices.clear(this)
+        return eligible()
     }
-
+    private suspend fun capture(location: Location) {
+        if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
+        val current=bucket ?: return
+        val nowElapsed=SystemClock.elapsedRealtime()
+        val elapsed=location.elapsedRealtimeNanos/1_000_000
+        if (kotlin.math.abs((System.currentTimeMillis()-location.time)-(nowElapsed-elapsed))>120_000) return finish(TrackingStatus.Error)
+        val at=Instant.ofEpochMilli(location.time)
+        @Suppress("DEPRECATION")
+        val valid=!location.isFromMockProvider && location.hasAccuracy() && elapsed>=startedElapsed &&
+            trackingBucket(at,prefs.shiftAt(at),current)==current
+        val fix=if (valid) TripFix(location.time,elapsed,location.latitude,location.longitude,location.accuracy,
+            at.atZone(TRIP_ZONE).toLocalDate().toString()) else null
+        val next=captureStep(state,fix,nowElapsed,true) { a,b ->
+            val distance=FloatArray(1); Location.distanceBetween(a.lat,a.lon,b.lat,b.lon,distance); distance[0].toDouble()
+        }
+        val stored=TripStore.lock.withLock {
+            val dao=TripStore.ready(this)
+            eligible() && dao.applyCapture(current.id,generation,next)
+        }
+        if (!stored || !eligible()) return finish(TrackingStatus.Off)
+        val moved=next.next.movingMs>state.movingMs
+        if (moved) ReminderEvents.clearRealStop(this)
+        stopWindow.sample(elapsed,location.latitude,location.longitude,if (fix==null) Float.NaN else location.accuracy,moved)?.let {
+            ReminderEvents.onRealStop(this,location.latitude,location.longitude,it)
+        }
+        state=next.next
+        status.value=if (fix==null || state.breakBeforeNext) TrackingStatus.Waiting else TrackingStatus.Ready
+        if (next.notice) TripNotices.restore(this)
+    }
+    private suspend fun finish(nextStatus: TrackingStatus) {
+        accepting=false; opening=true; timer?.cancel()
+        client?.removeLocationUpdates(callback); client=null
+        val ending=bucket
+        val gen=generation
+        runCatching { TripStore.lock.withLock { ending?.let { TripStore.ready(this).closeActive(it.id,gen,"INTERRUPTED") } } }
+        if (destroyed) return
+        bucket=null
+        TripNotices.clear(this)
+        status.value=nextStatus
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+    }
     override fun onDestroy() {
-        if (listening) manager.removeUpdates(this)
+        destroyed=true
+        accepting=false; timer?.cancel(); client?.removeLocationUpdates(callback)
+        val id=bucket?.id; val gen=generation
+        val paused=prefs.getBoolean(TRACKING_PAUSED,false)
+        val phase=when {
+            paused -> "PAUSED"
+            !prefs.getBoolean(TRACKING_ENABLED,false) -> "STOPPED"
+            else -> "INTERRUPTED"
+        }
+        TripStore.scope.launch { runCatching { TripStore.lock.withLock {
+            if (id!=null) {
+                val dao=TripStore.ready(this@DriveTracking)
+                if (dao.closeActive(id,gen,phase)>0 && phase!="INTERRUPTED") dao.markNotice(id,"ACK")
+            }
+        } } }
+        commands.close(); scope.cancel()
         ReminderEvents.clearRealStop(this)
-        if (status.value != TrackingStatus.Error) status.value = TrackingStatus.Off
+        if (status.value!=TrackingStatus.Error || phase!="INTERRUPTED") status.value=if (paused) TrackingStatus.Paused else TrackingStatus.Off
         super.onDestroy()
     }
-
-    private fun trackingNotification(): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Pencatatan perjalanan", NotificationManager.IMPORTANCE_LOW)
-        )
-        val stop = PendingIntent.getService(this, 71, Intent(this, DriveTracking::class.java).setAction(STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.sahaya_mark)
-            .setContentTitle("Sahaya sedang memantau perjalanan")
-            .setContentText("Durasi bergerak dicatat selama jadwal kerja.")
-            .setContentIntent(sahayaPendingIntent(this, 71))
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Hentikan", stop).build())
-            .build()
+    private fun notification(): Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Catat rute lokal",NotificationManager.IMPORTANCE_LOW))
+        fun action(label: String, action: String)=Notification.Action.Builder(null,label,PendingIntent.getService(this,action.hashCode(),Intent(this,DriveTracking::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.sahaya_mark).setContentTitle("SAHAYA mencatat rute di HP")
+            .setContentText("Pelacakan GPS aktif · Riwayat 7 hari WIB").setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(sahayaPendingIntent(this,71)).addAction(action("Jeda",PAUSE)).addAction(action("Nonaktifkan",STOP)).build()
     }
 }

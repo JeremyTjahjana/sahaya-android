@@ -7,13 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReleaseBehaviorTest {
-    @Test fun airBandsUseBmkgBoundaries() {
-        for ((pm25, category) in listOf(
-            15.5 to "Baik", 15.6 to "Sedang", 55.4 to "Sedang", 55.5 to "Tidak sehat",
-            150.5 to "Sangat tidak sehat", 250.5 to "Berbahaya"
-        )) assertEquals(category, pm25Band(pm25).category)
-    }
-
     @Test fun movementRejectsBadAccuracyStationaryAndGaps() {
         assertEquals(10_000L, movementMillis(10_000, 50f, 5f))
         assertEquals(0L, movementMillis(10_000, 2f, 5f))

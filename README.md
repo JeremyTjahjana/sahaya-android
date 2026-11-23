@@ -1,61 +1,40 @@
-# SAHAYA Android — checkpoint 0.3.0-test (desain v3)
+# SAHAYA Android — Google migration checkout
 
-Unduh APK uji: https://sahaya-test-download.vercel.app/
-
-Android 8.0+ (minSdk 26), debug signed, `id.sahaya.app.test`, JDK 17, SDK 36, Gradle 8.13. Dengan `JAVA_HOME` dan `ANDROID_HOME` menunjuk ke instalasi yang sesuai, jalankan dari folder ini:
+Android 8+; package debug `id.sahaya.app.test`; JDK 17, SDK 36, Gradle 8.13. This checkout contains the migration source and has **not** produced a verified APK in this sandbox.
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease
+./gradlew :app:dependencies --configuration debugRuntimeClasspath
+./gradlew :app:connectedDebugAndroidTest
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Build lokal ini berisi profil/jadwal tersimpan, peta GPS, daftar tempat, prakiraan cuaca, PM2.5, harga BBM, pencatatan perjalanan, dan pengingat jadwal.
+Use the existing `JAVA_HOME`/`ANDROID_HOME`. The keyless build is the default. The parent supplies the restricted Android key through Gradle property `SAHAYA_MAPS_API_KEY` (or its `ORG_GRADLE_PROJECT_…` environment equivalent). No Firebase config/auth is needed. Places is gated **OFF** by default; the parent can build with `SAHAYA_PLACES_ENABLED=true` after API, UI Kit, billing and attribution verification. For local device QA only, `-PSAHAYA_USE_LOCAL_MAPS_KEY=true -PSAHAYA_PLACES_ENABLED=true` reads `MAPS_API_KEY` from the ignored root `local.properties`; the default build does not read it. Do not publish the resulting APK until the Google Cloud package/SHA-1 and API restrictions have been checked.
 
-Pencatatan perjalanan diaktifkan dari tab **Kinerja** setelah izin GPS presisi dan notifikasi diberikan. Android menjalankan layanan lokasi dengan notifikasi aktif, sehingga penghitungan dapat berlanjut saat aplikasi masuk latar belakang. Durasi yang disimpan adalah perkiraan waktu bergerak pada jadwal kerja, tanpa menyimpan koordinat maupun rute. Layanan bisa dihentikan dari aplikasi atau notifikasi, dan perlu diaktifkan kembali bila dihentikan sistem. Hasil belum dikalibrasi di HP fisik.
+- Home/Maps/history use embedded Google Maps. Without key/GMS the map explains its unavailable state and community listings remain usable. Simulation uses a local canvas.
+- Google Nearby searches require foreground UI, disclosure consent, and a recent location. One selected category, rounded search center, 2 km; 5 km only after tapping expand. Results live in memory. Detail selection opens Places UI Kit Essentials for media, prices, ratings and reviews when Google supplies them.
+- Sorting distinguishes IDR ranges, Google price levels and unknown prices. Local attempt budgets are 4 Nearby and 6 detail/day WIB. These are not project billing caps. Nearby/SDK timeout still consumes an attempt; identical searches have a 90-second cooldown. Reinstall/multiple devices can bypass local budgets.
+- Community listings, prices, photos and contributions retain their existing local storage and source labels. Google content never enters that store.
+- Route capture is opt-in, local Room storage, seven WIB calendar days including today. Precise GPS observations during the scheduled shift count work, including stationary waiting; pauses and missing/invalid observations do not. Moving time is separate. Three hours offers one rest prompt per shift. Pause stops GPS; explicit resume starts a new segment. Stop suppresses automatic restart for the current shift. History supports day/all deletion after invalidating capture. Existing `movement_*` history is preserved without inventing routes.
+- Optional fresh vehicle transitions can start only with consent, schedule, permissions and Android eligibility. Otherwise use a foreground tap. No boot GPS start, exact alarms, cloud route upload or force-stop workaround. Android can delay alarms/start or interrupt capture; routes can be partial.
+- T−30/T−5 preparation alarms are inexact, deduplicated, and open a checklist without GPS. A WorkManager prefetch and bounded BMKG repository supply Paledang forecast slots throughout the shift, including afternoon rain/heat. Notifications themselves make no network request. PM2.5 defaults to **unavailable** with the official BMKG link because no verified machine feed is configured.
+- Debug-only controls separate wall time, working time and GPS/waypoints. Demo venues, tray receiver and controls are excluded by release source sets. Debug mode cannot start real capture and does not dispatch provider requests or write real routes. Release APK inspection is still required.
 
-Aktifkan **Pengingat jadwal kerja** di Pengaturan. Pengingat memakai jam dan hari dari profil. Android dapat menunda pengiriman untuk menghemat baterai.
+Route backup/cloud/D2D exclusions are declared in the manifest and XML. Map viewport loading can reveal the viewed area to Google; no route array is sent by SAHAYA. This does not prove the contents of SDK telemetry. Retention is enforced on DB access, active capture and history entry, rather than promising deletion while the app is stopped.
 
-## Peta interaktif Kota Bogor
+## Verification in this checkout
 
-Tab Maps menggunakan MapLibre Native Android 13.7.1 dan style Liberty dari OpenFreeMap (`https://tiles.openfreemap.org/styles/liberty`). Tidak memerlukan API key atau akun billing Google Maps. Peta berawal di pusat Kota Bogor, dapat digeser/diperbesar, dan memiliki tombol kembali ke Kota Bogor, status memuat, serta tombol coba lagi jika gagal. Atribusi bawaan peta tetap ditampilkan.
+`bash scripts/check-domain.sh` runs critical policies and compatible existing tests directly with cached Kotlin 2.3.10/JUnit, without Gradle or Android. It uses this checkout's `.gradle-user` copy of the existing toolchain cache. **37 tests passed** at the last recorded run. This is not an Android build or an instrumentation result.
 
-Build memerlukan akses internet dan status jaringan untuk mengambil style, tile, dan font peta. Tombol **Lokasi saya** meminta izin lokasi saat digunakan (presisi atau perkiraan sesuai pilihan pengguna). Setelah menerima posisi, peta menampilkan ikon pengendara dan lingkaran akurasi; Beranda dan Maps berbagi lokasi yang sama dan memusatkan peta pada driver. Pembacaan untuk peta berhenti saat kedua layar ditutup atau aplikasi masuk latar belakang. Koordinat tidak disimpan oleh Sahaya. Permintaan peta dasar tetap dikirim ke OpenFreeMap sesuai area yang dilihat. Pin dan daftar tempat makan serta toko memakai data Kota Bogor yang dibundel di aplikasi. Layanan publik OpenFreeMap tidak memberikan SLA.
+Gradle tasks above were attempted with a checkout-local cache and failed before project configuration: `FileLockContentionHandler` → `Could not determine a usable wildcard IP for this machine`. Shell access to Google's Maven host also failed: `Could not resolve host: dl.google.com`. Selected APIs were checked against official documentation; downloaded binary signatures, dependency resolution, KSP schema generation, lint, debug/release APKs, device tests, UI rendering, notifications and live providers remain unverified. Do not deploy this source as a verified build.
 
-**Tempat terdekat.** Pilih **Tempat makan**, **Toko**, atau **Toilet**. Sahaya menggunakan posisi driver jika tersedia, atau pusat Kota Bogor jika belum tersedia. Daftar memuat maksimal 10 hasil dalam 2 km dan memperluas radius ke 5 km saat daftar kosong. Jarak dihitung berdasarkan garis lurus. Ketuk pin atau daftar untuk melihat detail dan membuka pencarian ulasan di Google Maps. Daftar tetap dapat digunakan ketika peta dasar gagal dimuat. Detail toilet menyediakan **Petunjuk jalan** berdasarkan koordinat. Bila aplikasi Google Maps tidak terpasang, tautan web OpenStreetMap digunakan. Jika lokasi driver tersedia, koordinat awal disertakan ketika pengguna membuka rute web. Akses, tarif, dan jam buka toilet belum dikonfirmasi.
+Instrumentation tests under `app/src/androidTest` cover real Room transactions/rollback/retention, synthetic BMKG parsing, provider request mapping and durable quotas; they have not run here. Parent must complete these and real permission, foreground/background, screen-off, battery-saver and provider gates.
 
-**Data pilot.** Aset [bogor-places.json](app/src/main/assets/bogor-places.json) berisi 3.131 tempat makan dan toko, serta 54 toilet terpetakan dari OpenStreetMap. Basis data gabungan tersedia di bawah [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Sumbernya [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) melalui OpenMapTiles/OpenFreeMap dan [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) (rekaman dengan lisensi CDLA Permissive 2.0 dan CC0 1.0). Lihat [audit 30 tempat](BOGOR-PLACES-AUDIT.md).
+SDK references: [Places 6.1.0](https://developers.google.com/maps/documentation/places/android-sdk/release-notes), [Nearby fields/request](https://developers.google.com/maps/documentation/places/android-sdk/nearby-search), [Essentials fragment](https://developers.google.com/maps/documentation/places/android-sdk/reference/com/google/android/libraries/places/widget/PlaceDetailsFragment), [FLP request builder](https://developers.google.com/android/reference/com/google/android/gms/location/LocationRequest.Builder), [Room](https://developer.android.com/jetpack/androidx/releases/room), [Fragment](https://developer.android.com/jetpack/androidx/releases/fragment).
 
-Untuk membangun ulang aset, siapkan satu direktori berisi `overture.jsonl` (GeoJSONSeq Places rilis `2026-11-18.0`, bbox `106.70,-6.70,106.89,-6.48`), `divisions.jsonl` (GeoJSONSeq Division Area rilis yang sama), `nominatim.json` (GeoJSON poligon relasi OSM `14745927`), dan `tiles/X-Y.pbf` (tile z14 OpenFreeMap snapshot `20261115_080022_pt` yang menyentuh poligon). Jalankan `python scripts/import-bogor-places.py DIREKTORI app/src/main/assets/bogor-places.json` dengan `shapely` dan `mapbox-vector-tile`.
+## Community data attribution
 
-Pemeriksaan manual: buka Maps, geser/cubit peta, kembali ke Kota Bogor, pindah tab dan kembali, latarbelakangkan lalu buka aplikasi, serta coba buka tanpa jaringan dan gunakan Coba lagi setelah jaringan dipulihkan.
+[bogor-places.json](app/src/main/assets/bogor-places.json) retains the bundled food/shop/toilet dataset. The combined database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/): [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via OpenMapTiles/OpenFreeMap data extraction, and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) records under CDLA Permissive 2.0/CC0. See [audit](BOGOR-PLACES-AUDIT.md) and `scripts/import-bogor-places.py`. These data licenses are separate from Google content.
 
-Verifikasi integrasi peta: 9 unit test lulus, APK debug berhasil dibuat, lint selesai dengan 0 error (masih ada warning). Emulator API 36 berhasil menampilkan peta Bogor, merespons geser, kembali ke pusat kota, berpindah tab, serta dibuka ulang setelah masuk latar belakang. Kondisi tanpa jaringan menampilkan pesan gagal; setelah Wi-Fi emulator diaktifkan, Coba lagi berhasil memuat peta. Belum diuji pada HP fisik.
+## Google Air Quality pilot (not deployed)
 
-## Tes dari VS Code tanpa HP
-
-Buka folder `android` di VS Code, lalu tekan **Ctrl+Shift+B** dan pilih **Android: Jalankan di emulator**. Alternatif terminal:
-
-```sh
-bash scripts/run-emulator.sh
-```
-
-Perintah ini membuka emulator bila belum ada, menunggu Android siap, melakukan build inkremental, memasang APK ke emulator, dan membuka Sahaya. Setelah mengubah kode, jalankan lagi. Kompilasi tetap diperlukan untuk aplikasi Android native; tidak perlu menyalin APK ke HP. Emulator muncul sebagai jendela Android tersendiri.
-
-Di Linux, emulator dijalankan pada sesi proses terpisah (`setsid`) agar tetap terbuka setelah task selesai. Tutup emulator lewat tombol tutup jendelanya ketika selesai menguji.
-
-Skrip menggunakan `JAVA_HOME`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`, dan `ANDROID_AVD_HOME` jika diatur; pada komputer pengembangan ini tersedia fallback di `~/.local/share/bquote-toolchain`. `SAHAYA_AVD` dapat digunakan untuk memilih AVD. Instalasi hanya ditujukan ke emulator, tidak ke HP fisik.
-
-### Tes Lokasi saya
-
-Di emulator, buka **Maps → Lokasi saya**, lalu izinkan lokasi saat aplikasi digunakan. Melalui **Terminal → Run Task → Android: GPS simulasi Kota Bogor**, kirim posisi contoh ke GPS emulator. Alternatifnya gunakan menu **… → Location** pada emulator untuk mengirim koordinat sendiri. GPS simulasi bukan lokasi fisik laptop atau pengguna. Pada HP, tombol tersebut memakai layanan lokasi perangkat.
-
-Untuk menguji GPS pada emulator AOSP ini, pilih **Precise**. Izin **Approximate** tetap diterima aplikasi, tetapi membutuhkan penyedia lokasi jaringan yang mungkin tidak tersedia pada emulator ini.
-
-Uji juga penolakan izin, izin perkiraan, serta GPS nonaktif; aplikasi tetap harus dapat menampilkan peta dan menjelaskan ketika posisi belum tersedia. Tidak ada izin lokasi latar belakang atau Google Maps API yang digunakan.
-
-Verifikasi lokasi pada emulator API 36: titik posisi Bogor terlihat setelah GPS simulasi dikirim; penolakan izin menyediakan tautan pengaturan; GPS nonaktif dan izin perkiraan tanpa penyedia jaringan menampilkan penjelasan; pembacaan GPS berhenti saat aplikasi masuk latar belakang. Build, 9 unit test, dan lint (0 error) lulus. Lokasi pada HP fisik belum diverifikasi.
-
-### Cuaca dan kualitas udara
-
-Beranda dan Kondisi mengambil [prakiraan cuaca terbuka BMKG](https://data.bmkg.go.id/prakiraan-cuaca/) untuk Kelurahan Paledang, Bogor Tengah (ADM4 `32.71.03.1002`). Aplikasi menampilkan suhu, deskripsi cuaca, dan jadwal prakiraan setiap tiga jam dalam WIB. Tombol **Perbarui data** mengambil ulang prakiraan, bacaan udara, dan harga BBM.
-Kartu kualitas udara menampilkan konsentrasi PM2.5 dan status ringkas. Tombol **Panduan** memuat rentang, saran aktivitas dan masker, serta waktu pengukuran yang dipublikasikan [AirMonitor BMKG Cibeureum](https://bmkg.airmon.or.id/index.html). Lokasi pengamatan adalah Cibeureum, Kabupaten Bogor.
-Tab Kondisi menampilkan harga per liter dan tanggal pembaruan dari [HargaBensin.id Jawa Barat](https://hargabensin.id/?r=Jawa+Barat). Data PM2.5 dan BBM dibaca dari halaman publik masing-masing sumber. Jika formatnya berubah dan data tidak terbaca, aplikasi menampilkan status tidak tersedia.
+`services/air/handler.mjs` is a server-side handler, not a publicly reachable service. Its host must enforce pilot access and bounded server-side request quotas. Use a separate server credential limited to Air Quality API; never pass it to Gradle. The handler only queries the fixed Kota Bogor center and does not accept driver coordinates. Provide the protected HTTPS endpoint to the Android build with `SAHAYA_AIR_ENDPOINT` only after access, Google attribution, policy links, and actual endpoint behavior are verified. Without it the app shows an unavailable state. BMKG remains the weather source.

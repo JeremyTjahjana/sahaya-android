@@ -6,13 +6,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.math.*
 
-internal const val BOGOR_LAT = -6.5971
-internal const val BOGOR_LON = 106.8060
-
-internal enum class PlaceCategory(val label: String) { Food("Tempat makan"), Shop("Toko"), Toilet("Toilet") }
+internal enum class PlaceCategory(val label: String) { Food("Makan"), Coffee("Ngopi"), Shop("Toko"), Toilet("Toilet") }
 internal data class BogorPlace(val id: String, val name: String, val category: PlaceCategory,
     val latitude: Double, val longitude: Double, val address: String?)
-internal data class PlaceDistance(val place: BogorPlace, val meters: Double)
+internal data class PlaceDistance(val place: BogorPlace, val meters: Double, val google: GoogleVenue? = null)
 internal data class NearbyPlaces(val radiusKm: Int, val places: List<PlaceDistance>)
 
 internal suspend fun loadBogorPlaces(context: Context): List<BogorPlace> = withContext(Dispatchers.IO) {

@@ -1,0 +1,6 @@
+{"data":[{"cuaca":[[
+{"utc_datetime":"2026-11-23 00:00:00","analysis_date":"2026-11-22T18:00:00+00:00","t":30,"weather_desc":"Cerah berawan"},
+{"utc_datetime":"2026-11-23 03:00:00","analysis_date":"2026-11-22T18:00:00+00:00","t":32,"weather_desc":"Berawan"},
+{"utc_datetime":"2026-11-23 06:00:00","analysis_date":"2026-11-22T18:00:00+00:00","t":31,"weather_desc":"Berawan"},
+{"utc_datetime":"2026-11-23 08:00:00","analysis_date":"2026-11-22T18:00:00+00:00","t":29,"weather_desc":"Hujan ringan"}
+]]}]}

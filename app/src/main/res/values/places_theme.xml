@@ -1,0 +1,5 @@
+<resources>
+    <style name="SahayaPlacesTheme" parent="PlacesMaterialTheme">
+        <item name="placesColorPrimary">#136332</item>
+    </style>
+</resources>

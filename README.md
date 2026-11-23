@@ -6,8 +6,8 @@ Aplikasi Android untuk membantu driver ojol di Bogor mencatat kerja dan menemuka
 
 Build debug tanpa key: `./gradlew :app:assembleDebug`. Untuk QA Google, gunakan key Android terbatas di `local.properties` (jangan commit), lalu `./gradlew :app:assembleDebug -PSAHAYA_USE_LOCAL_MAPS_KEY=true -PSAHAYA_PLACES_ENABLED=true`.
 
-**0.4.7:** tambah tempat dari Maps atau ajakan setelah berhenti 5 menit, simpan draf di HP, pengingat dengan emoji dan variasi teks, serta latar header Kinerja yang seragam. Login Google dan verifikasi Firestore disiapkan untuk pilot tertutup; tidak aktif di APK publik.
+**0.4.8:** masuk dengan Google atau email, daftar, reset kata sandi, dan kelola akun di Pengaturan. Login opsional; verifikasi komunitas Firestore tetap nonaktif di APK publik.
 
-Varian pilot privat memerlukan `-PSAHAYA_PILOT_ONLINE=true` dan konfigurasi `app/google-services.json` yang cocok. Jangan aktifkan pilot sebelum akses cloud dan login nyata diverifikasi.
+Build Auth memerlukan `-PSAHAYA_AUTH_ENABLED=true` dan `app/google-services.json` lokal yang sesuai. Pisahkan dari varian pilot `-PSAHAYA_PILOT_ONLINE=true`. Untuk tes Auth emulator lokal, gunakan `-PSAHAYA_AUTH_EMULATOR_QA=true` tanpa flag Auth live; jalankan `AccountAuthTest` dengan argumen instrumentasi `-e authEmulator true`.
 
 Uji rules: `npm ci --prefix services/firestore`, lalu `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm test --prefix services/firestore` dengan emulator Firestore lokal terpisah.

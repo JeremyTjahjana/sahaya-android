@@ -170,6 +170,12 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 
 @Composable private fun Sahaya(prefs: SharedPreferences, reminderOpen: Int) {
     val context = LocalContext.current
+    val account = remember(context) { SahayaAccount.open(context) }
+    val accountUser = rememberAccountUser(account)
+    var login by rememberSaveable { mutableStateOf(false) }
+    var manageAccount by rememberSaveable { mutableStateOf(false) }
+    var introLogin by rememberSaveable { mutableStateOf(!prefs.getBoolean("onboarded_v3", false) && !prefs.getBoolean("account_intro_seen", false)) }
+
     var profile by remember { mutableStateOf(prefs.profile()) }
     var draft by rememberSaveable(stateSaver = listSaver<ProfileDraft, Any>(
         save = { listOf(it.name, it.age, it.apps, it.tenure, it.area, it.days, it.start, it.end) },
@@ -181,6 +187,18 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     var editor by rememberSaveable { mutableIntStateOf(-1) }
     var areaEdit by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(accountUser?.uid) {
+        if (accountUser == null) manageAccount = false
+    }
+    val showingIntro = introLogin && accountUser == null && stage >= 0
+    if (account != null && (login || showingIntro)) {
+        AccountLogin(account, initial = showingIntro) {
+            prefs.edit().putBoolean("account_intro_seen", true).apply()
+            introLogin = false
+            login = false
+        }
+        return
+    }
     LaunchedEffect(reminderOpen) { if (reminderOpen > 0) { tab = 0; editor = -1 } }
     val finish = { prefs.save(draft); ScheduleReminder.sync(context); profile = prefs.profile(); stage = -1; editor = -1; areaEdit = false }
     LaunchedEffect(Unit) { if (splash) { delay(650); splash = false } }
@@ -211,9 +229,11 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             }
             else -> Dashboard(profile, tab, { tab = it }, prefs, reminderOpen,
                 edit = { editor = it; draft = profile; areaEdit = profile.area != "Kota Bogor" },
-                onInfo = { notice = it })
+                onInfo = { notice = it }, accountUser = accountUser,
+                onAccount = if (account != null) ({ if (accountUser == null) login = true else manageAccount = true }) else null)
         }
     }
+    if (manageAccount && account != null && accountUser != null) AccountSettings(account, accountUser) { manageAccount = false }
     notice?.let { msg ->
         AlertDialog(onDismissRequest = { notice = null }, title = { Txt("SAHAYA", 19, true) }, text = { Txt(msg, 14) },
             confirmButton = { TextButton(onClick = { notice = null; if (stage == 7) finish() }) { Txt(if (stage == 7) "Lanjut tanpa izin" else "Tutup", 13, true) } })
@@ -310,7 +330,8 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     PullToRefreshBox(isRefreshing = active, onRefresh = refresh, modifier = modifier) { content() }
 }
 
-@Composable private fun Dashboard(p: ProfileDraft, tab: Int, navigate: (Int) -> Unit, prefs: SharedPreferences, reminderOpen: Int, edit: (Int) -> Unit, onInfo: (String) -> Unit) {
+@Composable private fun Dashboard(p: ProfileDraft, tab: Int, navigate: (Int) -> Unit, prefs: SharedPreferences, reminderOpen: Int, edit: (Int) -> Unit, onInfo: (String) -> Unit,
+    accountUser: com.google.firebase.auth.FirebaseUser?, onAccount: (() -> Unit)?) {
     val context = LocalContext.current
     val extras = rememberPlaceExtras()
     val community = rememberRestCommunity()
@@ -434,7 +455,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                         onReview = if (community != null && !sim.enabled) ({ showReview = true }) else null,
                         onDrafts = if (!sim.enabled && extras.records.any { it.isNew }) ({ showDrafts = true }) else null,
                         publicMarkers = if (!sim.enabled && !nearby.community) nearPublished(publicById.values, position.location, nearby.category) else emptyList())
-                    4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) })
+                    4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) }, accountUser, onAccount)
                 }
                 if (tab != 2) Gap(12)
             }
@@ -811,7 +832,7 @@ internal fun distanceLabel(meters: Double): String {
 }
 
 @Composable private fun Settings(p: ProfileDraft, prefs: SharedPreferences, edit: (Int) -> Unit, info: (String) -> Unit,
-    placesConsent: Boolean, revokePlacesConsent: () -> Unit) {
+    placesConsent: Boolean, revokePlacesConsent: () -> Unit, accountUser: com.google.firebase.auth.FirebaseUser?, onAccount: (() -> Unit)?) {
     val apps = appsOptions.filterIndexed { index, _ -> p.apps and (1 shl index) != 0 }
     val workDays = days.filterIndexed { index, _ -> p.days and (1 shl index) != 0 }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -828,6 +849,10 @@ internal fun distanceLabel(meters: Double): String {
         }
     }
     Gap(13)
+    if (onAccount != null) SettingSection("Akun") {
+        SettingRow(if (accountUser == null) "Masuk atau daftar" else "Atur akun",
+            accountUser?.email ?: "Google atau email", 6, onAccount)
+    }
     SettingSection("Profil & Kerja") {
         SettingRow("Profil Driver", "Nama panggilan & usia", 6) { detail = "Profil Driver" }
         SettingRow("Aplikasi Ojol", apps.joinToString(", ").ifBlank { "Pilih aplikasi" }, 4) { edit(3) }

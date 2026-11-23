@@ -20,6 +20,9 @@ val placesEnabled = providers.gradleProperty("SAHAYA_PLACES_ENABLED").orElse("fa
 require(!placesEnabled || mapsKey.isNotBlank()) { "Places requires a restricted Android Maps Platform key" }
 val pilotFile = file("google-services.json")
 val pilotEnabled = providers.gradleProperty("SAHAYA_PILOT_ONLINE").orElse("false").get().toBooleanStrict()
+val authEnabled = pilotEnabled || providers.gradleProperty("SAHAYA_AUTH_ENABLED").orElse("false").get().toBooleanStrict()
+val authEmulatorQa = providers.gradleProperty("SAHAYA_AUTH_EMULATOR_QA").orElse("false").get().toBooleanStrict()
+require(!authEmulatorQa || !authEnabled) { "Auth emulator QA must not package live Firebase configuration" }
 val pilot = if (pilotFile.isFile) JsonSlurper().parse(pilotFile) as Map<*, *> else null
 val projectInfo = pilot?.get("project_info") as? Map<*, *>
 val debugClient = (pilot?.get("client") as? List<*>)?.filterIsInstance<Map<*, *>>()?.singleOrNull {
@@ -31,9 +34,9 @@ val webClient = (debugClient?.get("oauth_client") as? List<*>)?.filterIsInstance
 val pilotAppId = (debugClient?.get("client_info") as? Map<*, *>)?.get("mobilesdk_app_id") as? String
 val pilotApiKey = (debugClient?.get("api_key") as? List<*>)?.filterIsInstance<Map<*, *>>()
     ?.firstOrNull()?.get("current_key") as? String
-require(!pilotEnabled || (projectInfo?.get("project_id") == "sahaya-pilot" &&
+require(!authEnabled || (projectInfo?.get("project_id") == "sahaya-pilot" &&
     listOf(webClient, pilotAppId, pilotApiKey).all { !it.isNullOrBlank() })) {
-    "Online pilot requires the ignored sahaya-pilot Android configuration for id.sahaya.app.test"
+    "Auth requires the ignored sahaya-pilot Android configuration for id.sahaya.app.test"
 }
 
 android {
@@ -45,18 +48,21 @@ android {
         targetSdk = 36
         buildConfigField("boolean", "PLACES_ENABLED", placesEnabled.toString())
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
+        manifestPlaceholders["AUTH_QA_CLEARTEXT"] = "false"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 12
-        versionName = "0.4.7"
+        versionCode = 13
+        versionName = "0.4.8"
     }
     buildTypes {
         debug {
             applicationIdSuffix = ".test"
-            if (pilotEnabled) {
+            if (authEmulatorQa) manifestPlaceholders["AUTH_QA_CLEARTEXT"] = "true"
+            if (authEnabled) {
                 resValue("string", "sahaya_pilot_web_client", checkNotNull(webClient))
                 resValue("string", "sahaya_pilot_app_id", checkNotNull(pilotAppId))
                 resValue("string", "sahaya_pilot_api_key", checkNotNull(pilotApiKey))
             }
+            if (pilotEnabled) resValue("bool", "sahaya_community_enabled", "true")
         }
     }
     buildFeatures { compose = true; buildConfig = true }

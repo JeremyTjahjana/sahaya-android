@@ -1,18 +1,6 @@
 package id.sahaya.app
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -21,7 +9,6 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 internal const val REST_APPROVALS = 5
@@ -77,29 +64,17 @@ internal data class RestProposal(
 
 internal data class PublicRestPlace(val id: String, val payload: RestPayload)
 
-internal class RestCommunity private constructor(app: FirebaseApp, private val webClient: String) {
-    val auth: FirebaseAuth = FirebaseAuth.getInstance(app)
-    private val db = FirebaseFirestore.getInstance(app).apply {
+internal class RestCommunity private constructor(private val account: SahayaAccount) {
+    val auth get() = account.auth
+    private val db = FirebaseFirestore.getInstance(account.app).apply {
         firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
     }
     private val proposed get() = db.collection("restProposals")
     private val publicPlaces get() = db.collection("publicRestPlaces")
 
-    suspend fun signIn(context: Context) {
-        val activity = requireNotNull(context.findActivity())
-        val response = CredentialManager.create(activity).getCredential(activity,
-            GetCredentialRequest.Builder().addCredentialOption(GetSignInWithGoogleOption.Builder(webClient).build()).build())
-        val credential = response.credential as? CustomCredential ?: error("Unexpected credential")
-        check(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
-        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
-        auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-    }
-
-    suspend fun signOut(context: Context) {
-        auth.signOut()
-        CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
-    }
+    suspend fun signIn(context: Context) = account.signInGoogle(context)
+    suspend fun signOut(context: Context) = account.signOut(context)
 
     suspend fun submit(id: String, payload: RestPayload) {
         val uid = checkNotNull(auth.currentUser?.uid)
@@ -151,23 +126,12 @@ internal class RestCommunity private constructor(app: FirebaseApp, private val w
     }
 
     companion object {
-        private const val APP_NAME = "sahaya-rest-pilot"
         private var instance: RestCommunity? = null
 
         fun open(context: Context): RestCommunity? {
-            instance?.let { return it }
-            val application = context.applicationContext
-            fun resource(name: String): String? {
-                val id = application.resources.getIdentifier(name, "string", application.packageName)
-                return if (id != 0) application.getString(id) else null
-            }
-            val web = resource("sahaya_pilot_web_client") ?: return null
-            val appId = resource("sahaya_pilot_app_id") ?: return null
-            val apiKey = resource("sahaya_pilot_api_key") ?: return null
-            val app = FirebaseApp.getApps(application).firstOrNull { it.name == APP_NAME }
-                ?: FirebaseApp.initializeApp(application, FirebaseOptions.Builder().setProjectId("sahaya-pilot")
-                    .setApplicationId(appId).setApiKey(apiKey).build(), APP_NAME)
-            return RestCommunity(app, web).also { instance = it }
+            val flag = context.resources.getIdentifier("sahaya_community_enabled", "bool", context.packageName)
+            if (flag == 0 || !context.resources.getBoolean(flag)) return null
+            return instance ?: SahayaAccount.open(context)?.let { RestCommunity(it).also { value -> instance = value } }
         }
     }
 }
@@ -178,10 +142,4 @@ private fun DocumentSnapshot.proposal(): RestProposal? {
     val author = getString("authorUid") ?: return null
     val voters = (get("votes") as? Map<*, *>)?.keys?.filterIsInstance<String>()?.toSet() ?: return null
     return RestProposal(id, payload, author, voters)
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.takeUnless { it === this }?.findActivity()
-    else -> null
 }

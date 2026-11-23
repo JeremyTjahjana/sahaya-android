@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -58,16 +59,18 @@ import kotlinx.coroutines.withContext
     latitude: Double,
     longitude: Double,
     simulated: Boolean,
+    community: RestCommunity? = null,
+    nearby: List<BogorPlace> = emptyList(),
+    onExisting: (BogorPlace) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    // Freeze the location being consented to when the dialog opens.
-    val point = remember(place?.id, simulated) { latitude to longitude }
+    var lat by rememberSaveable(place?.id, simulated) { mutableDoubleStateOf(latitude) }
+    var lon by rememberSaveable(place?.id, simulated) { mutableDoubleStateOf(longitude) }
+    val point = RestPoint(lat, lon)
     val isSample = simulated || place?.id?.startsWith("demo:") == true
     val unsupported = when {
         place != null && isSample && !place.id.startsWith("demo:") -> "Keluar dari simulasi untuk mengubah tempat asli."
         place != null && !simulated && isSample -> "Buka simulasi untuk mengubah tempat contoh."
-        place == null && (point.first !in -90.0..90.0 || point.second !in -180.0..180.0) ->
-            "Lokasi belum tersedia. Nyalakan lokasi lalu coba lagi."
         else -> null
     }
     if (unsupported != null) {
@@ -79,12 +82,19 @@ import kotlinx.coroutines.withContext
     val local = place?.let(store::recordFor)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by rememberSaveable(place?.id, simulated) { mutableStateOf("") }
+    var name by rememberSaveable(place?.id, simulated) { mutableStateOf(place?.name.orEmpty()) }
+    val id = rememberSaveable(place?.id, simulated) { place?.id ?: "${if (isSample) "demo" else "local"}:${UUID.randomUUID()}" }
     var type by rememberSaveable(place?.id, simulated) { mutableStateOf(place?.category ?: PlaceCategory.Food) }
     var min by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.price?.min?.toString().orEmpty()) }
     var max by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.price?.max?.toString().orEmpty()) }
     var review by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.review.orEmpty().take(240)) }
     var consent by remember(place?.id, simulated) { mutableStateOf(false) }
+    var facilityKeys by rememberSaveable(place?.id, simulated) {
+        mutableStateOf(ArrayList(local?.facilities.orEmpty().map { it.key }))
+    }
+    val facilities = RestFacility.entries.filter { it.key in facilityKeys }.toSet()
+    var pickingPin by remember { mutableStateOf(false) }
+    var confirmSend by remember { mutableStateOf(false) }
     var replacement by remember { mutableStateOf<Bitmap?>(null) }
     var removePhoto by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -100,17 +110,67 @@ import kotlinx.coroutines.withContext
         }
     }
     val price = parsePlacePrice(min, max)
-    val showPriceError = (min.isNotBlank() && max.isNotBlank() && price == null)
+    val showPriceError = (min.isNotBlank() || max.isNotBlank()) && (price == null || price.max > REST_PRICE_LIMIT)
     val shownPhoto = replacement ?: oldPhoto.takeUnless { removePhoto }
+    val isDraft = place == null || place.id.startsWith("local:") && local?.submitted != true
+    val editingNew = place == null || (isDraft && local?.isNew == true)
+    val canSave = !busy && !showPriceError && (!editingNew || point.valid && consent)
+    val duplicate = if (editingNew && !isSample && point.valid && name.isNotBlank())
+        nearby.firstOrNull { it.id != id && it.name.equals(name.trim(), ignoreCase = true) &&
+            FloatArray(1).also { result -> Location.distanceBetween(lat, lon, it.latitude, it.longitude, result) }[0] <= 100 }
+    else null
+    val payload = RestPayload(name.trim(), type, point, facilities, price, review.trim())
+    val persist: (Boolean) -> Unit = { send ->
+        val target = if (editingNew) BogorPlace(id, (if (isSample && place == null) "Contoh · " else "") +
+            name.trim().ifBlank { type.label }, type, lat, lon, null) else checkNotNull(place)
+        val record = PlaceExtra(target, price, review.trim().ifBlank { null },
+            isNew = place == null || local?.isNew == true, sample = isSample, facilities = facilities,
+            submitted = local?.submitted == true)
+        busy = true
+        scope.launch {
+            val saved = store.save(record, replacement, removePhoto)
+            message = when {
+                !saved -> "Draf belum tersimpan. Coba lagi."
+                send && community != null -> submitRest(context, community, id.substringAfter(':'), payload)
+                else -> null
+            }
+            if (saved && send && message == null) {
+                store.save(record.copy(submitted = true), null, false)
+                message = "Usulan terkirim · menunggu verifikasi. Foto tetap di HP."
+                busy = false
+                // The persisted draft is also the local receipt for this proposal.
+                onDismiss()
+            } else {
+                busy = false
+                if (saved && !send) onDismiss()
+            }
+        }
+    }
+    if (pickingPin) {
+        RestPinPicker(point.takeIf { it.valid }, { lat = it.lat; lon = it.lon; consent = false; pickingPin = false },
+            { pickingPin = false })
+        return
+    }
+    if (confirmSend) {
+        AlertDialog(onDismissRequest = { confirmSend = false }, title = { Text("Ajukan tempat umum?") },
+            text = { Text("Nama, titik, fasilitas, harga dan catatan dikirim untuk diperiksa. Foto dan riwayat perjalanan tidak ikut.") },
+            confirmButton = { TextButton(onClick = { confirmSend = false; persist(true) }) { Text("Ajukan") } },
+            dismissButton = { TextButton(onClick = { confirmSend = false }) { Text("Kembali") } })
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (place == null) "Tambah tempat" else "Kontribusi tempat") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (isSample) "Mode Contoh · Tidak disimpan setelah aplikasi ditutup."
-                    else "Hanya disimpan di perangkat ini. Tidak dikirim atau dipublikasikan.")
-                if (place == null) {
-                    OutlinedTextField(name, { name = it.take(80) }, label = { Text("Nama tempat (opsional)") },
+                Text(when {
+                    isSample -> "Mode Contoh · Tidak disimpan setelah aplikasi ditutup."
+                    local?.submitted == true -> "Sudah diajukan · perubahan di sini hanya tersimpan di HP."
+                    editingNew && community != null -> "Draf dan foto tetap di HP. Usulan baru publik setelah 5 konfirmasi driver pilot."
+                    else -> "Hanya disimpan di perangkat ini."
+                })
+                if (editingNew) {
+                    OutlinedTextField(name, { name = it.take(80) }, label = { Text("Nama tempat") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("Kategori")
                     Column {
@@ -118,21 +178,36 @@ import kotlinx.coroutines.withContext
                             FilterChip(selected = option == type, onClick = { type = option }, label = { Text(option.label) })
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = consent, onCheckedChange = { consent = it })
+                    if (!isSample) TextButton(enabled = !busy, onClick = { pickingPin = true }) {
+                        Text(if (point.valid) "Ubah titik di peta" else "Pilih titik di peta")
+                    }
+                    if (point.valid) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
                         Text(if (isSample) "Gunakan titik contoh ini." else "Gunakan titik lokasi ini untuk tempat umum (bukan rumah atau alamat pelanggan).")
                     }
-                    Text(String.format(Locale.forLanguageTag("id-ID"), "Titik yang dipakai: %.5f; %.5f", point.first, point.second),
+                    if (point.valid) Text(String.format(Locale.forLanguageTag("id-ID"), "Titik tempat: %.5f; %.5f", point.lat, point.lon),
                         style = MaterialTheme.typography.bodySmall)
-                } else Text("${place.name} · ${place.category.label}")
+                    if (duplicate != null) {
+                        Text("Tempat dengan nama sama sudah ada di dekat titik ini.")
+                        TextButton(enabled = !busy, onClick = { onExisting(duplicate) }) { Text("Tambahkan info fasilitas") }
+                    }
+                } else Text("${checkNotNull(place).name} · ${place.category.label}")
+                Text("Fasilitas")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    RestFacility.entries.forEach { facility ->
+                        FilterChip(facility in facilities, onClick = {
+                            facilityKeys = ArrayList(if (facility in facilities) facilityKeys - facility.key else facilityKeys + facility.key)
+                        }, label = { Text(facility.label) }, enabled = !busy)
+                    }
+                }
                 OutlinedTextField(min, { min = it.take(19) }, label = { Text("Harga minimum (Rp)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = showPriceError, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(max, { max = it.take(19) }, label = { Text("Harga maksimum (Rp)") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = showPriceError, modifier = Modifier.fillMaxWidth())
-                Text(if (showPriceError) "Isi harga dengan angka bulat; maksimum tidak boleh lebih kecil."
-                    else "Masukkan 0 untuk gratis.", style = MaterialTheme.typography.bodySmall)
+                Text(if (showPriceError) "Isi kedua harga, dengan maksimum tidak lebih kecil dari minimum."
+                    else "Opsional. Masukkan 0 untuk gratis.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(review, { review = it.take(240) }, label = { Text("Ulasan singkat (opsional)") },
                     minLines = 2, maxLines = 3, modifier = Modifier.fillMaxWidth())
                 shownPhoto?.let { PlacePhoto(it, "Pratinjau foto tempat") }
@@ -146,22 +221,14 @@ import kotlinx.coroutines.withContext
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && price != null && (place != null || consent), onClick = {
-                val validPrice = price ?: return@TextButton
-                if (place == null && !consent) return@TextButton
-                val sampleName = if (isSample) "Contoh · " else ""
-                val target = place ?: BogorPlace("${if (isSample) "demo" else "local"}:${UUID.randomUUID()}",
-                    sampleName + name.trim().ifBlank { type.label }, type, point.first, point.second, null)
-                busy = true
-                scope.launch {
-                    val saved = store.save(PlaceExtra(target, validPrice, review.trim().ifBlank { null },
-                        isNew = place == null || local?.isNew == true, sample = isSample), replacement, removePhoto)
-                    busy = false
-                    if (saved) onDismiss() else message = "Kontribusi belum tersimpan. Coba lagi."
-                }
-            }) { Text(if (busy) "Memproses…" else "Simpan lokal") }
+            if (editingNew && !isSample && community != null) TextButton(enabled = canSave && payload.valid && duplicate == null,
+                onClick = { confirmSend = true }) { Text(if (busy) "Memproses…" else "Ajukan tempat") }
+            else TextButton(enabled = canSave, onClick = { persist(false) }) { Text(if (editingNew) "Simpan draf" else "Simpan info") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Batal") } },
+        dismissButton = { Row {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Batal") }
+            if (editingNew && !isSample && community != null) TextButton(enabled = canSave, onClick = { persist(false) }) { Text("Simpan draf") }
+        } },
     )
 }
 

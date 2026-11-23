@@ -42,8 +42,9 @@ internal fun sortByPrice(items: List<PlaceDistance>, price: (BogorPlace) -> Plac
     ).map { it.first }
 
 internal data class PlaceExtra(
-    val place: BogorPlace, val price: PlacePrice, val review: String?, val isNew: Boolean,
+    val place: BogorPlace, val price: PlacePrice?, val review: String?, val isNew: Boolean,
     val photoName: String? = null, val sample: Boolean = false,
+    val facilities: Set<RestFacility> = emptySet(), val submitted: Boolean = false,
 )
 
 internal class PlaceExtrasStore(context: Context) {
@@ -141,8 +142,9 @@ internal class PlaceExtrasStore(context: Context) {
 private fun PlaceExtra.toJson() = JSONObject().apply {
     put("id", place.id); put("name", place.name); put("category", place.category.name)
     put("lat", place.latitude); put("lon", place.longitude); put("address", place.address)
-    put("min", price.min); put("max", price.max); put("review", review)
+    price?.let { put("min", it.min); put("max", it.max) }; put("review", review)
     put("isNew", isNew); put("photo", photoName)
+    put("facilities", JSONArray(facilities.map { it.key })); put("submitted", submitted)
 }
 
 private fun JSONObject.toPlaceExtra(): PlaceExtra {
@@ -150,7 +152,12 @@ private fun JSONObject.toPlaceExtra(): PlaceExtra {
     return PlaceExtra(
         BogorPlace(getString("id"), getString("name"), PlaceCategory.valueOf(getString("category")),
             getDouble("lat"), getDouble("lon"), optional("address")),
-        PlacePrice(getLong("min"), getLong("max")), optional("review"), getBoolean("isNew"), optional("photo"),
+        if (has("min") && has("max")) PlacePrice(getLong("min"), getLong("max")) else null,
+        optional("review"), getBoolean("isNew"), optional("photo"),
+        facilities = RestFacility.entries.filter { option ->
+            val keys = optJSONArray("facilities")
+            keys != null && (0 until keys.length()).any { keys.optString(it) == option.key }
+        }.toSet(), submitted = optBoolean("submitted"),
     )
 }
 
@@ -166,8 +173,9 @@ internal fun sortByPrice(items: List<PlaceDistance>, extras: PlaceExtrasStore): 
 
 internal fun priceLabel(extras: PlaceExtrasStore, place: BogorPlace): String {
     val entry = extras.recordFor(place) ?: return "Belum ada data harga"
+    val price = entry.price ?: return "Belum ada data harga"
     val rupiah = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
-    val range = if (entry.price.min == entry.price.max) "Rp${rupiah.format(entry.price.min)}"
-        else "Rp${rupiah.format(entry.price.min)}–Rp${rupiah.format(entry.price.max)}"
+    val range = if (price.min == price.max) "Rp${rupiah.format(price.min)}"
+        else "Rp${rupiah.format(price.min)}–Rp${rupiah.format(price.max)}"
     return if (entry.sample) "Contoh harga · $range" else "Harga kontribusi lokal · $range"
 }

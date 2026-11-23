@@ -123,7 +123,7 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt, mapReady, sim.enabled) { if (!mapReady) { kotlinx.coroutines.delay(15_000); mapError = true } }
     Column(Modifier.fillMaxSize()) {
-        Surface(color = Color.White) { Txt("Kinerja", 34, true, modifier = Modifier.fillMaxWidth().padding(start=15.dp, top=14.dp, bottom=10.dp)) }
+        Txt("Kinerja", 34, true, modifier = Modifier.fillMaxWidth().padding(start=15.dp, top=14.dp, bottom=10.dp))
         Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFFE5EFE6))) {
             key(today, attempt) { SahayaGoogleMap(0, { mapReady=true; mapError=false }, { mapError=true }, emptyList(), {}, Modifier.fillMaxSize(),
                 location = location.takeIf { !sim.enabled && lines.isEmpty() },

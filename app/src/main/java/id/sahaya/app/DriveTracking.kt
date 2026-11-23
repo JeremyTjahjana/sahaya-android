@@ -150,6 +150,7 @@ internal class DriveTracking : Service() {
             true
         }
         if (!opened || !eligible()) return false
+        stopWindow.reset()
         if (next.scheduled) TripNotices.restore(this) else if (previous?.scheduled==true) TripNotices.clear(this)
         return eligible()
     }
@@ -174,8 +175,10 @@ internal class DriveTracking : Service() {
         }
         if (!stored || !eligible()) return finish(TrackingStatus.Off)
         val moved=next.next.movingMs>state.movingMs
-        if (moved) ReminderEvents.clearRealStop(this)
-        stopWindow.sample(elapsed,location.latitude,location.longitude,if (fix==null) Float.NaN else location.accuracy,moved)?.let {
+        if (moved) ReminderEvents.onStopMovement(this, simulated = false)
+        // Only use the same fresh, accepted GPS fixes as route capture (not mocks or stale batches).
+        val stopAccuracy = if (fix != null && next.next.last === fix) fix.accuracy else Float.NaN
+        stopWindow.sample(elapsed,location.latitude,location.longitude,stopAccuracy,moved)?.let {
             ReminderEvents.onRealStop(this,location.latitude,location.longitude,it)
         }
         state=next.next

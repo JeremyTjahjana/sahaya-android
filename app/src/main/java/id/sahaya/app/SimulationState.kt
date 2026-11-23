@@ -1,6 +1,6 @@
 package id.sahaya.app
 import java.util.Locale
-internal const val SIM_STOP_MILLIS = 10 * 60_000L
+
 internal const val WORK_REMINDER_MILLIS = TRIP_REST_MS
 
 internal fun durationClock(millis: Long): String {
@@ -21,7 +21,7 @@ internal data class SimulationState(
     private val skippedStopMs: Long = 0,
 ) {
     val workDue get() = enabled && workMs >= workThresholdMs
-    val stopDue get() = enabled && stoppedMs >= SIM_STOP_MILLIS
+    val stopDue get() = enabled && stoppedMs >= STOP_MILLIS
 
     fun move(east: Float, north: Float): SimulationState {
         if (!enabled || !east.isFinite() || !north.isFinite() || (east == 0f && north == 0f)) return this
@@ -36,17 +36,17 @@ internal data class SimulationState(
         if (enabled && moving) copy(moving = false, stoppedAtMs = nowMs) else this
 
     fun tick(nowMs: Long): SimulationState = if (enabled && stoppedAtMs != null) {
-        copy(stoppedMs = ((nowMs - stoppedAtMs).coerceAtLeast(0) + skippedStopMs).coerceAtMost(SIM_STOP_MILLIS))
+        copy(stoppedMs = ((nowMs - stoppedAtMs).coerceAtLeast(0) + skippedStopMs).coerceAtMost(STOP_MILLIS))
     } else this
 
     fun advanceStop(millis: Long, nowMs: Long): SimulationState =
         if (enabled && stoppedAtMs != null && millis > 0) {
-            copy(skippedStopMs = (skippedStopMs + millis.coerceAtMost(SIM_STOP_MILLIS)).coerceAtMost(SIM_STOP_MILLIS)).tick(nowMs)
+            copy(skippedStopMs = (skippedStopMs + millis.coerceAtMost(STOP_MILLIS)).coerceAtMost(STOP_MILLIS)).tick(nowMs)
         } else this
 
     fun prepareStopDemo(nowMs: Long): SimulationState =
         if (enabled && stoppedAtMs != null && !tick(nowMs).stopDue) {
-            copy(stoppedAtMs = nowMs, skippedStopMs = SIM_STOP_MILLIS - 5_000).tick(nowMs)
+            copy(stoppedAtMs = nowMs, skippedStopMs = STOP_MILLIS - 5_000).tick(nowMs)
         } else tick(nowMs)
 
     fun advanceWork(millis: Long): SimulationState =

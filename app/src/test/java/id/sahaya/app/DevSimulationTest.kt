@@ -13,10 +13,10 @@ class DevSimulationTest {
         assertFalse(sim.stopDue)
     }
 
-    @Test fun simulatedStopBecomesDueExactlyTenMinutesAfterRelease() {
+    @Test fun simulatedStopBecomesDueExactlyFiveMinutesAfterRelease() {
         val sim = SimulationState(enabled = true).move(1f, 0f).release(1_000)
-        assertFalse(sim.tick(600_999).stopDue)
-        assertTrue(sim.tick(601_000).stopDue)
+        assertFalse(sim.tick(300_999).stopDue)
+        assertTrue(sim.tick(301_000).stopDue)
     }
 
     @Test fun movementResetsStopClockAndStartsAnotherWindowOnRelease() {
@@ -25,20 +25,20 @@ class DevSimulationTest {
         assertNull(moving.stoppedAtMs)
         assertFalse(moving.stopDue)
         assertTrue(moving.latitude > stopped.latitude)
-        assertFalse(moving.release(601_010).tick(1_201_009).stopDue)
+        assertFalse(moving.release(601_010).tick(901_009).stopDue)
     }
 
     @Test fun fastForwardLeavesFiveSecondsForBackgroundTest() {
         val stopped = SimulationState(enabled = true).move(1f, 0f).release(1_000)
         val nearlyDue = stopped.prepareStopDemo(20_000)
-        assertEquals(595_000L, nearlyDue.stoppedMs)
+        assertEquals(295_000L, nearlyDue.stoppedMs)
         assertFalse(nearlyDue.tick(24_999).stopDue)
         assertTrue(nearlyDue.tick(25_000).stopDue)
     }
 
     @Test fun sameStopDoesNotCrossTheThresholdTwice() {
         var previous = SimulationState(enabled = true).move(1f, 0f).release(1_000)
-        val crossings = listOf(600_999L, 601_000L, 701_000L).count { now ->
+        val crossings = listOf(300_999L, 301_000L, 401_000L).count { now ->
             val next = previous.tick(now)
             val crossed = !previous.stopDue && next.stopDue
             previous = next

@@ -21,11 +21,12 @@ internal fun postDriverWeather(context: Context, kind: DriverWeather, simulated:
     val channel = if (simulated) "dev_scenarios" else "driver_weather"
     manager.createNotificationChannel(NotificationChannel(channel, if (simulated) "Mode Dev" else "Prakiraan untuk driver", NotificationManager.IMPORTANCE_DEFAULT))
     if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val message = kind.messages.random()
     return try {
         manager.notify((if (simulated) 94 else 96) + kind.ordinal,
             Notification.Builder(context, channel).setSmallIcon(R.drawable.sahaya_notification)
-                .setContentTitle((if (simulated) "Simulasi · " else "") + kind.title).setContentText(kind.message)
-                .setStyle(Notification.BigTextStyle().bigText(kind.message)).setContentIntent(open)
+                .setContentTitle((if (simulated) "Simulasi · " else "") + kind.title).setContentText(message)
+                .setStyle(Notification.BigTextStyle().bigText(message)).setContentIntent(open)
                 .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
         true
     } catch (_: SecurityException) { false }

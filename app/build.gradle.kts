@@ -1,4 +1,5 @@
 import java.util.Properties
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
@@ -17,6 +18,23 @@ val localMapsKey = if (useLocalMapsKey) {
 val mapsKey = providers.gradleProperty("SAHAYA_MAPS_API_KEY").orElse(localMapsKey).get().trim()
 val placesEnabled = providers.gradleProperty("SAHAYA_PLACES_ENABLED").orElse("false").get().toBooleanStrict()
 require(!placesEnabled || mapsKey.isNotBlank()) { "Places requires a restricted Android Maps Platform key" }
+val pilotFile = file("google-services.json")
+val pilotEnabled = providers.gradleProperty("SAHAYA_PILOT_ONLINE").orElse("false").get().toBooleanStrict()
+val pilot = if (pilotFile.isFile) JsonSlurper().parse(pilotFile) as Map<*, *> else null
+val projectInfo = pilot?.get("project_info") as? Map<*, *>
+val debugClient = (pilot?.get("client") as? List<*>)?.filterIsInstance<Map<*, *>>()?.singleOrNull {
+    val info = it["client_info"] as? Map<*, *>
+    (info?.get("android_client_info") as? Map<*, *>)?.get("package_name") == "id.sahaya.app.test"
+}
+val webClient = (debugClient?.get("oauth_client") as? List<*>)?.filterIsInstance<Map<*, *>>()
+    ?.firstOrNull { it["client_type"] == 3 }?.get("client_id") as? String
+val pilotAppId = (debugClient?.get("client_info") as? Map<*, *>)?.get("mobilesdk_app_id") as? String
+val pilotApiKey = (debugClient?.get("api_key") as? List<*>)?.filterIsInstance<Map<*, *>>()
+    ?.firstOrNull()?.get("current_key") as? String
+require(!pilotEnabled || (projectInfo?.get("project_id") == "sahaya-pilot" &&
+    listOf(webClient, pilotAppId, pilotApiKey).all { !it.isNullOrBlank() })) {
+    "Online pilot requires the ignored sahaya-pilot Android configuration for id.sahaya.app.test"
+}
 
 android {
     namespace = "id.sahaya.app"
@@ -28,15 +46,31 @@ android {
         buildConfigField("boolean", "PLACES_ENABLED", placesEnabled.toString())
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 11
-        versionName = "0.4.6"
+        versionCode = 12
+        versionName = "0.4.7"
     }
-    buildTypes { debug { applicationIdSuffix = ".test" } }
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".test"
+            if (pilotEnabled) {
+                resValue("string", "sahaya_pilot_web_client", checkNotNull(webClient))
+                resValue("string", "sahaya_pilot_app_id", checkNotNull(pilotAppId))
+                resValue("string", "sahaya_pilot_api_key", checkNotNull(pilotApiKey))
+            }
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation(platform("androidx.compose:compose-bom:2025.09.01"))
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.compose.material3:material3")

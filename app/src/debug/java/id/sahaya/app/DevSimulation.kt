@@ -161,7 +161,7 @@ internal object DevSimulation {
         val after = change(before)
         if (before == after) return
         mutableState.value = after
-        if (!before.moving && after.moving) ReminderEvents.clearSimulatedStop(context)
+        if (!before.moving && after.moving) ReminderEvents.onStopMovement(context, simulated = true)
         if (!before.workDue && after.workDue) ReminderEvents.onSimulatedWork(context, after.workMs)
         if (!before.stopDue && after.stopDue) {
             ReminderEvents.onSimulatedStop(context, after.latitude, after.longitude, after.stoppedMs)
@@ -223,6 +223,7 @@ private fun SimulationJoystick(modifier: Modifier) {
 
 @Composable internal fun DevKinerjaControls(modifier: Modifier) {
     val context = LocalContext.current
+    val sim by DevSimulation.state.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var queued by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -250,6 +251,8 @@ private fun SimulationJoystick(modifier: Modifier) {
                     androidx.compose.material3.DropdownMenuItem(text={Txt("Ingat minum")},onClick={weather(DriverWeather.Hot)})
                     androidx.compose.material3.DropdownMenuItem(text={Txt("Bawa jas hujan")},onClick={weather(DriverWeather.Rain)})
                     androidx.compose.material3.DropdownMenuItem(text={Txt("Istirahat")},onClick={test { ReminderEvents.testRest(context) }})
+                    androidx.compose.material3.DropdownMenuItem(text={Txt("Berhenti 5 menit")},
+                        enabled=sim.stoppedAtMs != null && !sim.stopDue, onClick={test { DevSimulation.prepareStopDemo(context) }})
                 }
             }
         }

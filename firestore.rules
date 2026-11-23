@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSelf(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function googleSession() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function exactKeys(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    function validPrice(p) {
+      return (p.priceMin == null && p.priceMax == null) ||
+        (p.priceMin is int && p.priceMax is int &&
+         0 <= p.priceMin && p.priceMin <= p.priceMax && p.priceMax <= 10000000);
+    }
+
+    function validPayload(p) {
+      return p is map &&
+        exactKeys(p, ['name', 'category', 'lat', 'lon', 'facilities', 'priceMin', 'priceMax', 'note']) &&
+        p.name is string && p.name.size() <= 80 && p.name.matches('(?s).*[^\\s\\p{Z}].*') &&
+        p.category in ['Food', 'Coffee', 'Shop', 'Toilet'] &&
+        p.lat is number && -90 <= p.lat && p.lat <= 90 &&
+        p.lon is number && -180 <= p.lon && p.lon <= 180 &&
+        p.facilities is list && p.facilities.hasOnly(['shade', 'toilet', 'parking']) &&
+        p.facilities.size() == p.facilities.toSet().size() &&
+        validPrice(p) && p.note is string && p.note.size() <= 240;
+    }
+
+    function activePilot() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/pilotDrivers/$(request.auth.uid)).data.active == true;
+    }
+
+    function boundedList() {
+      return request.query.limit != null && request.query.limit <= 50;
+    }
+
+    function ownNewVote(before, after) {
+      return googleSession() && activePilot() && !isSelf(before.authorUid) &&
+        before.votes.size() < 5 && !(request.auth.uid in before.votes) &&
+        after.diff(before).affectedKeys().hasOnly(['votes']) &&
+        after.votes.diff(before.votes).affectedKeys().hasOnly([request.auth.uid]) &&
+        after.votes[request.auth.uid] == true;
+    }
+
+    function publicPath(id) {
+      return /databases/$(database)/documents/publicRestPlaces/$(id);
+    }
+
+    function publishesFifth(id) {
+      let path = /databases/$(database)/documents/restProposals/$(id);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return before.votes.size() == 4 && ownNewVote(before, after) &&
+        request.resource.data == before.payload && validPayload(request.resource.data);
+    }
+
+    match /pilotDrivers/{uid} {
+      allow get: if isSelf(uid);
+    }
+
+    match /restProposals/{id} {
+      // Allow an idempotent create transaction to read a missing ID, not another user's data.
+      allow get: if resource == null ? googleSession() :
+        (isSelf(resource.data.authorUid) || activePilot());
+      allow list: if boundedList() && activePilot();
+      allow create: if googleSession() &&
+        exactKeys(request.resource.data, ['payload', 'authorUid', 'votes', 'createdAt']) &&
+        isSelf(request.resource.data.authorUid) && validPayload(request.resource.data.payload) &&
+        request.resource.data.votes == {} && request.resource.data.createdAt == request.time;
+      allow update: if ownNewVote(resource.data, request.resource.data) &&
+        !exists(publicPath(id)) &&
+        (resource.data.votes.size() < 4 || getAfter(publicPath(id)).data == resource.data.payload);
+    }
+
+    match /publicRestPlaces/{id} {
+      allow get: if true;
+      allow list: if boundedList();
+      allow create: if googleSession() && publishesFifth(id);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

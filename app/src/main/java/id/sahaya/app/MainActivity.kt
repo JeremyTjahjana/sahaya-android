@@ -101,6 +101,21 @@ class MainActivity : FragmentActivity() {
 
     private var reminderOpen by mutableIntStateOf(0)
     private var prepOpen by mutableStateOf(false)
+    internal var stopContribution by mutableStateOf<ReminderEvent?>(null)
+        private set
+
+    internal fun consumeStopContribution(): ReminderEvent? = stopContribution.also { stopContribution = null }
+
+    private fun openStopContribution(intent: Intent?) {
+        if (intent?.action != ReminderEvents.ACTION_MARK_STOP) return
+        val item = ReminderEvents.takeStopContribution(this, intent)
+        intent.action = null
+        if (item != null) {
+            stopContribution = item
+            prepOpen = false
+            reminderOpen++
+        }
+    }
     override fun onResume() {
         super.onResume()
         visible=true
@@ -120,8 +135,9 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         if (intent.action==TrackingStarter.OPEN && visible) { TrackingStarter.handleTap(this,intent); intent.action=null }
         DevSimulation.handleTap(this,intent)
-        if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
+        if (intent.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
+        openStopContribution(intent)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +147,7 @@ class MainActivity : FragmentActivity() {
         DevSimulation.handleTap(this,intent)
         if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
+        openStopContribution(intent)
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Leaf, onPrimary = Ink, surface = Color.White, background = Fog, onSurface = Ink, secondaryContainer = Mint)) {
             Surface(color = Fog, modifier = Modifier.fillMaxSize()) { Sahaya(prefs, reminderOpen) }
             if (prepOpen) PrepChecklist(prefs) { prepOpen=false }
@@ -296,8 +313,16 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 @Composable private fun Dashboard(p: ProfileDraft, tab: Int, navigate: (Int) -> Unit, prefs: SharedPreferences, reminderOpen: Int, edit: (Int) -> Unit, onInfo: (String) -> Unit) {
     val context = LocalContext.current
     val extras = rememberPlaceExtras()
+    val community = rememberRestCommunity()
     val sim by DevSimulation.state.collectAsState()
     var contribution by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
+    val activity = context as MainActivity
+    LaunchedEffect(activity.stopContribution) {
+        val stop = activity.consumeStopContribution()
+        if (stop?.latitude != null && stop.longitude != null) {
+            contribution = Triple(stop.latitude, stop.longitude, stop.simulated)
+        }
+    }
     var locationRequest by rememberSaveable { mutableIntStateOf(0) }
     var permissionDenied by remember { mutableStateOf(false) }
     val wantsLocation = !sim.enabled && tab in 0..3
@@ -333,13 +358,24 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     LaunchedEffect(foreground, placesConsent, position, sim.enabled, nearby.community, wantsLocation) {
         nearby.inputs(foreground && wantsLocation && !nearby.community,placesConsent && !sim.enabled,position.location)
     }
-    val shown=visiblePlaces(nearby,places?.getOrNull().orEmpty(),extras,
+    var pilotRefresh by remember { mutableIntStateOf(0) }
+    var showReview by remember { mutableStateOf(false) }
+    var showDrafts by remember { mutableStateOf(false) }
+    var shownPublic by remember { mutableStateOf<PublicRestPlace?>(null) }
+    val published by produceState(emptyList<PublicRestPlace>(), community, tab == 3, pilotRefresh, sim.enabled) {
+        if (community != null && tab == 3 && !sim.enabled)
+            kotlinx.coroutines.withTimeoutOrNull(12_000) { conditionsResult { community.published() } }?.getOrNull()?.let { value = it }
+    }
+    val publicById = published.associateBy { it.payload.place(it.id).id }
+    val shown=visiblePlaces(nearby,places?.getOrNull().orEmpty() + publicById.values.map { it.payload.place(it.id) },extras,
         if (sim.enabled) sim.latitude else position.location?.latitude ?: BOGOR_LAT,
         if (sim.enabled) sim.longitude else position.location?.longitude ?: BOGOR_LON,sim.enabled)
     var selectedCommunity by remember { mutableStateOf<PlaceDistance?>(null) }
     var editingCommunity by remember { mutableStateOf<BogorPlace?>(null) }
     val selectPlace: (PlaceDistance)->Unit = { result ->
-        if (result.google != null && !sim.enabled) nearby.openDetail(context as FragmentActivity,result.google.id)
+        val publicPlace = publicById[result.place.id].takeUnless { sim.enabled }
+        if (publicPlace != null) shownPublic = publicPlace
+        else if (result.google != null && !sim.enabled) nearby.openDetail(context as FragmentActivity,result.google.id)
         else selectedCommunity=result
     }
     var refresh by remember { mutableIntStateOf(0) }
@@ -354,6 +390,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         if (!sim.enabled && !dashboardBusy && !fuelBusy) {
             refresh++
             fuelRefresh++
+            pilotRefresh++
             if (nearby.refresh()) locationRequest++
         }
     }
@@ -391,7 +428,12 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                 when (tab) {
                     2 -> Performance(prefs, onInfo, position.location)
                     3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, sim, placesConsent,
-                        { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll)
+                        { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll,
+                        onAdd = { contribution = if (sim.enabled) Triple(sim.latitude, sim.longitude, true)
+                            else position.location.let { Triple(it?.latitude ?: Double.NaN, it?.longitude ?: Double.NaN, false) } },
+                        onReview = if (community != null && !sim.enabled) ({ showReview = true }) else null,
+                        onDrafts = if (!sim.enabled && extras.records.any { it.isNew }) ({ showDrafts = true }) else null,
+                        publicMarkers = if (!sim.enabled && !nearby.community) nearPublished(publicById.values, position.location, nearby.category) else emptyList())
                     4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) })
                 }
                 if (tab != 2) Gap(12)
@@ -429,10 +471,19 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             selectedCommunity=null; editingCommunity=result.place
         }
     }
-    editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,sim.enabled) { editingCommunity=null } }
+    val known = shown.map { it.place } + extras.contributedPlaces() + publicById.values.map { it.payload.place(it.id) }
+    editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,sim.enabled,
+        community = community, nearby = known, onExisting = { editingCommunity = it }) { editingCommunity=null } }
+    if (showReview && !sim.enabled && community != null) RestReviewDialog(community, { pilotRefresh++ }) { showReview = false }
+    if (showDrafts && !sim.enabled) RestDraftsDialog(extras.records.filter { it.isNew }, { showDrafts = false }) {
+        showDrafts = false
+        editingCommunity = it
+    }
+    shownPublic?.let { if (!sim.enabled) RestPublishedDialog(it) { shownPublic = null } }
     DevNoticePreview()
     contribution?.let { (lat, lon, simulated) ->
-        PlaceContributionDialog(extras, null, lat, lon, simulated) { contribution = null }
+        PlaceContributionDialog(extras, null, lat, lon, simulated, community = community, nearby = known,
+            onExisting = { contribution = null; editingCommunity = it }) { contribution = null }
     }
 }
 
@@ -721,7 +772,8 @@ private fun openNotificationSettings(context: android.content.Context) {
     position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
     nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore, sim: SimulationState,
     consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit,
-    photoRefresh: Int, pulling: Boolean, refresh: () -> Unit
+    photoRefresh: Int, pulling: Boolean, refresh: () -> Unit, onAdd: () -> Unit,
+    onReview: (() -> Unit)?, onDrafts: (() -> Unit)?, publicMarkers: List<PlaceDistance>,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
@@ -729,17 +781,22 @@ private fun openNotificationSettings(context: android.content.Context) {
         Txt(if (sim.enabled) "Maps · Simulasi" else "Maps",27,true)
         Gap(8)
         Box(Modifier.fillMaxWidth().weight(1f).heightIn(min=200.dp).clip(RoundedCornerShape(17.dp)).background(Pale)) {
-            if (sim.enabled || position.location != null) key(attempt) {
-                SahayaGoogleMap(0, { failed=false }, { failed=true }, shown,selectPlace,Modifier.fillMaxSize(),
+            if (sim.enabled || position.location != null || publicMarkers.isNotEmpty() || shown.any { it.place.id.startsWith("pilot:") }) key(attempt) {
+                SahayaGoogleMap(0, { failed=false }, { failed=true }, (shown + publicMarkers).distinctBy { it.place.id }, selectPlace, Modifier.fillMaxSize(),
                     location=position.location.takeUnless { sim.enabled },
                     simulatedPosition=if (sim.enabled) sim.latitude to sim.longitude else null)
             }
-            if (!sim.enabled && position.location == null) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
+            if (!sim.enabled && position.location == null && publicMarkers.isEmpty() && shown.none { it.place.id.startsWith("pilot:") }) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
             else if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
         }
         Gap(8)
         DataRefresh(pulling, refresh, Modifier.weight(1.2f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onAdd) { Txt("+ Tambah tempat", 13, true, Deep) }
+                    onDrafts?.let { TextButton(onClick = it) { Txt("Draf", 12, true, Deep) } }
+                    onReview?.let { TextButton(onClick = it) { Txt("Verifikasi", 12, true, Deep) } }
+                }
                 HomePlaces(nearby,shown,extras,sim.enabled,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12, photoRefresh = photoRefresh)
             }
         }

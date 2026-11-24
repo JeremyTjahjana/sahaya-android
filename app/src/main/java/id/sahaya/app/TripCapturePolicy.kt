@@ -6,7 +6,15 @@ internal data class TripFix(val wall: Long, val elapsed: Long, val lat: Double, 
 internal data class CaptureState(val activeMs: Long = 0, val movingMs: Long = 0,
     val segment: Long = 0, val last: TripFix? = null, val written: TripFix? = null,
     val notified: Boolean = false, val breakBeforeNext: Boolean = true)
-internal data class CaptureStep(val next: CaptureState, val point: TripFix?, val notice: Boolean)
+internal data class AcceptedFatigueSpan(val startWall: Long, val endWall: Long, val moving: Boolean, val inPilot: Boolean = false)
+// A local forecast reference, not a kelurahan boundary or a measurement at the rider.
+internal fun fatigueInForecastArea(lat: Double, lon: Double, accuracy: Float): Boolean {
+    val dy = (lat - (-6.5991108683)) * 111_200
+    val dx = (lon - 106.7970459765) * 110_460
+    return kotlin.math.hypot(dx, dy) + accuracy <= 2_000
+}
+internal data class CaptureStep(val next: CaptureState, val point: TripFix?, val notice: Boolean,
+    val accepted: AcceptedFatigueSpan? = null)
 internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
     withinShift: Boolean, distance: (TripFix, TripFix) -> Double): CaptureStep {
     if (!withinShift || fix == null || fix.elapsed < 0 || !fix.lat.isFinite() || !fix.lon.isFinite() ||
@@ -32,7 +40,10 @@ internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
         movingMs = state.movingMs + if (moving) dt else 0,
         segment = state.segment + if (newSegment) 1 else 0,
         last = fix, written = if (save) fix else written,
-        notified = state.notified || trigger, breakBeforeNext = false), if (save) fix else null, trigger)
+        notified = state.notified || trigger, breakBeforeNext = false), if (save) fix else null, trigger,
+        if (continuous) AcceptedFatigueSpan(fix.wall - dt, fix.wall, moving,
+            moving && fatigueInForecastArea(last.lat, last.lon, last.accuracy) &&
+                fatigueInForecastArea(fix.lat, fix.lon, fix.accuracy)) else null)
 }
 
 // Work time follows accepted elapsed intervals, partitioned by the driver's WIB date.

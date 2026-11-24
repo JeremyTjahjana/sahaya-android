@@ -6,6 +6,8 @@ Aplikasi Android untuk membantu driver ojol di Bogor mencatat kerja dan menemuka
 
 Build debug tanpa key: `./gradlew :app:assembleDebug`. Untuk QA Google, gunakan key Android terbatas di `local.properties` (jangan commit), lalu `./gradlew :app:assembleDebug -PSAHAYA_USE_LOCAL_MAPS_KEY=true -PSAHAYA_PLACES_ENABLED=true`.
 
+**0.4.9:** Skor Lelah eksperimental di Beranda, ringkasan di Kinerja, dan izin baca tidur opsional lewat Health Connect. Skor tidak muncul bila data tidak cukup dan bukan penilaian aman berkendara. Build privat untuk uji formulir cuaca per jam dan pin Google Maps: `./gradlew :app:assembleDebug -PSAHAYA_FATIGUE_QA=true -PSAHAYA_USE_LOCAL_MAPS_KEY=true`. Jangan bagikan build privat ini melalui halaman APK publik.
+
 **0.4.8:** masuk dengan Google atau email, daftar, reset kata sandi, dan kelola akun di Pengaturan. Login opsional; verifikasi komunitas Firestore tetap nonaktif di APK publik.
 
 Build Auth memerlukan `-PSAHAYA_AUTH_ENABLED=true` dan `app/google-services.json` lokal yang sesuai. Pisahkan dari varian pilot `-PSAHAYA_PILOT_ONLINE=true`. Untuk tes Auth emulator lokal, gunakan `-PSAHAYA_AUTH_EMULATOR_QA=true` tanpa flag Auth live; jalankan `AccountAuthTest` dengan argumen instrumentasi `-e authEmulator true`.

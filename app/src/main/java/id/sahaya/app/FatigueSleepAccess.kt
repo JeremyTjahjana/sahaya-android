@@ -1,0 +1,94 @@
+package id.sahaya.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.os.Bundle
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+
+internal const val FATIGUE_SLEEP_OPT_IN = "fatigue_sleep_opt_in"
+internal const val FATIGUE_SLEEP_SOURCE = "fatigue_sleep_source"
+internal val fatigueSleepPermission = HealthPermission.getReadPermission(SleepSessionRecord::class)
+internal data class FatigueSleepStage(val span: FatigueSpan, val sleeping: Boolean)
+internal data class FatigueSleepSession(val span: FatigueSpan, val stages: List<FatigueSleepStage>)
+internal data class FatigueSleep(val asleep: List<FatigueSpan>? = null, val wokeAt: Instant? = null)
+
+internal fun normalizeFatigueSleep(records: List<FatigueSleepSession>, at: Instant): FatigueSleep {
+    val window = FatigueSpan(at.minusSeconds(86_400), at)
+    val complete = records.filter { it.span.end <= at }.distinct()
+    val stages = complete.flatMap { session -> session.stages.mapNotNull { stage ->
+        stage.span.intersect(session.span)?.let { stage.copy(span = it) }
+    } }
+    val asleep = unionFatigueSpans(stages.filter { it.sleeping }.map { it.span })
+    val awake = unionFatigueSpans(stages.filterNot { it.sleeping }.map { it.span })
+    val coverage = unionFatigueSpans(asleep + awake)
+    fun known(span: FatigueSpan) = coverage.any { it.start <= span.start && it.end >= span.end } &&
+        asleep.none { sleep -> sleep.intersect(span)?.let { s -> awake.any { it.intersect(s) != null } } == true }
+    val used = complete.mapNotNull { it.span.intersect(window) }
+    val effective = if (used.isNotEmpty() && used.all(::known)) asleep.mapNotNull { it.intersect(window) } else null
+    val candidates = complete.filter { known(it.span) && it.span.end >= window.start }.map { session ->
+        session.span.end to asleep.sumOf { it.intersect(session.span)?.minutes ?: 0.0 }
+    }.filter { it.second >= 180 }.distinct().sortedByDescending { it.first }
+    val latestDay = candidates.firstOrNull()?.first?.atZone(FATIGUE_WIB)?.toLocalDate()
+    val sameDay = candidates.filter { it.first.atZone(FATIGUE_WIB).toLocalDate() == latestDay }.sortedByDescending { it.second }
+    val main = sameDay.firstOrNull()?.takeIf { sameDay.size == 1 || it.second - sameDay[1].second >= 30 }?.first
+    return FatigueSleep(effective, main)
+}
+
+internal fun fatigueHealthClient(context: Context): HealthConnectClient? = runCatching {
+    if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) HealthConnectClient.getOrCreate(context) else null
+}.getOrNull()
+
+internal suspend fun fatigueCanReadSleep(context: Context): Boolean = try {
+    fatigueHealthClient(context)?.let { fatigueSleepPermission in it.permissionController.getGrantedPermissions() } == true
+} catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+
+internal suspend fun fatigueSleepRecords(context: Context, at: Instant): List<SleepSessionRecord>? = try {
+    val client = fatigueHealthClient(context)
+    if (client == null || fatigueSleepPermission !in client.permissionController.getGrantedPermissions()) null else {
+        val filter = TimeRangeFilter.between(at.minusSeconds(172_800), at)
+        val tokens = mutableSetOf<String>()
+        val records = mutableListOf<SleepSessionRecord>()
+        var token: String? = null
+        do {
+            val page = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, filter, pageToken = token))
+            records += page.records.filter { it.startTime < it.endTime && it.endTime <= at }
+            token = page.pageToken
+            check(token == null || (tokens.size < 30 && tokens.add(token)))
+        } while (token != null)
+        records.takeIf { fatigueSleepPermission in client.permissionController.getGrantedPermissions() }
+    }
+} catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+internal fun fatigueSleepForSource(records: List<SleepSessionRecord>, source: String?, at: Instant): FatigueSleep {
+    val bySource = records.groupBy { it.metadata.dataOrigin.packageName }
+    val chosen = source ?: bySource.keys.singleOrNull() ?: return FatigueSleep()
+    val sessions = bySource[chosen].orEmpty().map { row ->
+        FatigueSleepSession(FatigueSpan(row.startTime, row.endTime), row.stages.mapNotNull { stage ->
+            val sleeping = when (stage.stage) {
+                SleepSessionRecord.STAGE_TYPE_SLEEPING, SleepSessionRecord.STAGE_TYPE_LIGHT,
+                SleepSessionRecord.STAGE_TYPE_DEEP, SleepSessionRecord.STAGE_TYPE_REM -> true
+                SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED,
+                SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> false
+                else -> return@mapNotNull null
+            }
+            if (stage.startTime < stage.endTime) FatigueSleepStage(FatigueSpan(stage.startTime, stage.endTime), sleeping) else null
+        })
+    }
+    return normalizeFatigueSleep(sessions, at)
+}
+
+class FatiguePrivacyActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AlertDialog.Builder(this).setTitle("Privasi data tidur")
+            .setMessage("Sahaya membaca catatan tidur hanya dengan izin untuk menghitung indeks di HP. Catatan tidur tidak diunggah. Kamu dapat memutuskan akses dari Pengaturan › Data tidur atau Health Connect.")
+            .setPositiveButton("Tutup") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+    }
+}

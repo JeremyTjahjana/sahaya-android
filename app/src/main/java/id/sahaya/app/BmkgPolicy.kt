@@ -1,6 +1,6 @@
 package id.sahaya.app
 import java.time.Instant
-internal data class BmkgSlot(val at: Instant, val celsius: Int, val label: String, val issuedAt: Instant? = null)
+internal data class BmkgSlot(val at: Instant, val celsius: Int, val label: String, val issuedAt: Instant? = null, val hu: Double? = null)
 internal data class BmkgWeatherView(val issuedAt: Instant?, val current: BmkgSlot?,
     val following: List<BmkgSlot>, val forecastSlots: List<BmkgSlot>)
 

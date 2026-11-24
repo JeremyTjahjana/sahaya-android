@@ -20,7 +20,7 @@ internal fun parseBmkgWeather(body: String, now: Instant): BmkgWeatherView {
                 require(slot.celsius in -80..65 && slot.label.isNotBlank()) { "BMKG_SCHEMA" }
                 val issue = e.optString("analysis_date").takeIf { it.isNotBlank() }?.let(::utc)
                 require(issue == null || issue <= now.plusSeconds(600)) { "BMKG_TIME" }
-                add(slot.copy(issuedAt = issue) to issue)
+                add(slot.copy(issuedAt = issue, hu = e.optDouble("hu", Double.NaN).takeIf { it.isFinite() && it in 0.0..100.0 }) to issue)
             }
         }
     }.groupBy { it.first.at }.values.map { group -> group.maxBy { it.second ?: Instant.MIN } }.sortedBy { it.first.at }

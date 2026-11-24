@@ -23,7 +23,8 @@ internal object WeatherRepository {
         val data=json.getJSONArray("slots")
         val slots=List(data.length()) { index -> val row=data.getJSONObject(index)
             BmkgSlot(Instant.parse(row.getString("at")),row.getInt("celsius"),row.getString("label"),
-                row.optString("issue").takeIf { it.isNotBlank() }?.let(Instant::parse))
+                row.optString("issue").takeIf { it.isNotBlank() }?.let(Instant::parse),
+                row.optDouble("hu", Double.NaN).takeIf { it.isFinite() && it in 0.0..100.0 })
         }
         require(slots.isNotEmpty() && slots.size<=64 && slots.all { it.celsius in -80..65 && it.label.isNotBlank() })
         Instant.parse(json.getString("fetched")) to slots
@@ -50,16 +51,19 @@ internal object WeatherRepository {
                 currentCoroutineContext().ensureActive()
                 val parsed=parseBmkgWeather(body,now)
                 val slots=parsed.forecastSlots
+                val fetchedAt=Instant.now()
                 val bytes=JSONObject().apply {
-                    put("version",1); put("region",BMKG_REGION); put("fetched",now.toString())
+                    put("version",1); put("region",BMKG_REGION); put("fetched",fetchedAt.toString())
                     put("slots",JSONArray(slots.map { slot -> JSONObject().apply {
-                        put("at",slot.at.toString()); put("celsius",slot.celsius); put("label",slot.label); put("issue",slot.issuedAt?.toString().orEmpty())
+                        put("at",slot.at.toString()); put("celsius",slot.celsius); put("label",slot.label); put("issue",slot.issuedAt?.toString().orEmpty()); slot.hu?.let { put("hu",it) }
                     } }))
                 }.toString().toByteArray()
                 currentCoroutineContext().ensureActive()
                 val target=file(context); val stream=target.startWrite()
                 try { stream.write(bytes); target.finishWrite(stream) } catch (error: Exception) { target.failWrite(stream); throw error }
-                view(now,slots,now)
+                // Archive failure must not discard a valid baseline forecast card.
+                runCatching { FatigueWeatherArchive.append(context,slots,fetchedAt) }
+                view(fetchedAt,slots,fetchedAt)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { cached?.let { view(it.first,it.second,now,true) } ?: throw error }
         }

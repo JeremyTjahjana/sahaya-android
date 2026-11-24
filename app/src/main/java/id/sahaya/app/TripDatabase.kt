@@ -14,8 +14,36 @@ internal data class TripDayTotal(@PrimaryKey val day: String, val workMs: Long)
 @Entity(tableName = "rest_notice")
 internal data class TripNotice(@PrimaryKey val shift: Long, val state: String, val createdWall: Long)
 
+@Entity(tableName = "fatigue_intervals", primaryKeys = ["startWall", "endWall"], indices = [Index(value = ["endWall"])])
+internal data class FatigueCaptureInterval(val startWall: Long, val endWall: Long, val moving: Boolean, val generation: String, val inPilot: Boolean = false)
+@Entity(tableName = "fatigue_breaks", indices = [Index(value = ["endWall"])])
+internal data class FatigueBreakRow(@PrimaryKey val id: String, val startWall: Long, val endWall: Long, val confirmedWall: Long)
+@Entity(tableName = "fatigue_snapshots")
+internal data class FatigueSnapshotRow(@PrimaryKey val atWall: Long, val version: Int, val score: Int, val reason: String)
+
 @Dao
 internal abstract class TripDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addFatigueInterval(row: FatigueCaptureInterval): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addFatigueBreak(row: FatigueBreakRow): Long
+    @Upsert abstract suspend fun putFatigueSnapshot(row: FatigueSnapshotRow)
+    @Query("SELECT * FROM fatigue_intervals WHERE endWall > :from AND startWall < :to ORDER BY startWall")
+    abstract suspend fun fatigueIntervals(from: Long, to: Long): List<FatigueCaptureInterval>
+    @Query("SELECT * FROM fatigue_breaks WHERE endWall > :from AND startWall < :to ORDER BY startWall")
+    abstract suspend fun fatigueBreaks(from: Long, to: Long): List<FatigueBreakRow>
+    @Query("SELECT * FROM fatigue_snapshots WHERE atWall >= :from AND atWall < :to ORDER BY atWall")
+    abstract suspend fun fatigueSnapshots(from: Long, to: Long): List<FatigueSnapshotRow>
+    @Query("DELETE FROM fatigue_intervals WHERE endWall > :from AND startWall < :to")
+    abstract suspend fun eraseFatigueIntervals(from: Long, to: Long)
+    @Query("DELETE FROM fatigue_breaks WHERE endWall > :from AND startWall < :to")
+    abstract suspend fun eraseFatigueBreaks(from: Long, to: Long)
+    @Query("DELETE FROM fatigue_snapshots WHERE atWall >= :from AND atWall < :to")
+    abstract suspend fun eraseFatigueSnapshots(from: Long, to: Long)
+    @Query("DELETE FROM fatigue_intervals WHERE endWall <= :cutoff") abstract suspend fun purgeFatigueIntervals(cutoff: Long)
+    @Query("DELETE FROM fatigue_breaks WHERE endWall <= :cutoff") abstract suspend fun purgeFatigueBreaks(cutoff: Long)
+    @Query("DELETE FROM fatigue_snapshots WHERE atWall < :cutoff") abstract suspend fun purgeFatigueSnapshots(cutoff: Long)
+
+    @Query("SELECT * FROM trip_points WHERE day >= :cutoff ORDER BY wall DESC, id DESC LIMIT 1")
+    abstract suspend fun lastTrustedPoint(cutoff: String): TripPoint?
     @Query("UPDATE shift_state SET phase='INTERRUPTED' WHERE phase='ACTIVE'") abstract suspend fun interruptActive()
     @Query("SELECT * FROM rest_notice WHERE state != 'ACK'") abstract suspend fun pendingNotices(): List<TripNotice>
     @Query("SELECT day FROM trip_points UNION SELECT day FROM trip_day_totals ORDER BY day DESC") abstract fun days(): kotlinx.coroutines.flow.Flow<List<String>>
@@ -47,6 +75,8 @@ internal abstract class TripDao {
 
     @Transaction open suspend fun purge(cutoff: String) {
         purgePoints(cutoff); purgeDailyWork(cutoff); purgeNotices(cutoff); purgeShifts(cutoff)
+        val wall = java.time.LocalDate.parse(cutoff).atStartOfDay(TRIP_ZONE).toInstant().toEpochMilli()
+        purgeFatigueIntervals(wall); purgeFatigueBreaks(wall); purgeFatigueSnapshots(wall + 86_400_000)
     }
     @Query("UPDATE shift_state SET phase=:phase WHERE id=:id AND generation=:gen AND phase='ACTIVE'")
     abstract suspend fun closeActive(id: Long, gen: String, phase: String): Int
@@ -55,8 +85,12 @@ internal abstract class TripDao {
     @Transaction open suspend fun eraseDay(day: String, startWall: Long, endWall: Long) {
         require(endWall > startWall)
         deleteDay(day); deleteDailyWork(day); acknowledgeNoticesForDay(startWall, endWall)
+        eraseFatigueIntervals(startWall, endWall); eraseFatigueBreaks(startWall, endWall)
+        eraseFatigueSnapshots(startWall, endWall + 86_400_000)
     }
-    @Transaction open suspend fun eraseAll() { deletePoints(); deleteAllDailyWork(); deleteNotices(); deleteShifts() }
+    @Transaction open suspend fun eraseAll() { deletePoints(); deleteAllDailyWork(); deleteNotices(); deleteShifts()
+        eraseFatigueIntervals(Long.MIN_VALUE, Long.MAX_VALUE); eraseFatigueBreaks(Long.MIN_VALUE, Long.MAX_VALUE)
+        eraseFatigueSnapshots(Long.MIN_VALUE, Long.MAX_VALUE) }
     @Transaction open suspend fun applyCapture(id: Long, gen: String, step: CaptureStep): Boolean {
         val old = shift(id) ?: return false
         if (old.phase != "ACTIVE" || gen != old.generation) return false
@@ -73,12 +107,13 @@ internal abstract class TripDao {
             }
         }
         if (emit) addNotice(TripNotice(id, "PENDING", n.last?.wall ?: old.lastWall))
+        step.accepted?.let { span -> fatigueCaptureRows(span, gen).forEach { addFatigueInterval(it) } }
         putShift(old.copy(activeMs = n.activeMs, movingMs = n.movingMs, lastSegment = n.segment,
             lastWall = n.last?.wall ?: old.lastWall, workNoticeClaimed = old.workNoticeClaimed || emit))
         return true
     }
 }
-@Database(entities = [TripShift::class, TripPoint::class, TripNotice::class, TripDayTotal::class], version = 2, exportSchema = true)
+@Database(entities = [TripShift::class, TripPoint::class, TripNotice::class, TripDayTotal::class, FatigueCaptureInterval::class, FatigueBreakRow::class, FatigueSnapshotRow::class], version = 3, exportSchema = true)
 internal abstract class TripDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
     companion object {
@@ -87,9 +122,28 @@ internal abstract class TripDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS trip_day_totals (day TEXT NOT NULL PRIMARY KEY, workMs INTEGER NOT NULL)")
             }
         }
+        internal val migration2to3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS fatigue_intervals (startWall INTEGER NOT NULL, endWall INTEGER NOT NULL, moving INTEGER NOT NULL, generation TEXT NOT NULL, inPilot INTEGER NOT NULL, PRIMARY KEY(startWall,endWall))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_fatigue_intervals_endWall ON fatigue_intervals(endWall)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS fatigue_breaks (id TEXT NOT NULL PRIMARY KEY, startWall INTEGER NOT NULL, endWall INTEGER NOT NULL, confirmedWall INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_fatigue_breaks_endWall ON fatigue_breaks(endWall)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS fatigue_snapshots (atWall INTEGER NOT NULL PRIMARY KEY, version INTEGER NOT NULL, score INTEGER NOT NULL, reason TEXT NOT NULL)")
+            }
+        }
         @Volatile private var instance: TripDatabase? = null
         fun open(context: Context): TripDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, TripDatabase::class.java, "sahaya-trips.db").addMigrations(migration1to2).build().also { instance=it }
+            instance ?: Room.databaseBuilder(context.applicationContext, TripDatabase::class.java, "sahaya-trips.db").addMigrations(migration1to2, migration2to3).build().also { instance=it }
         }
     }
+}
+
+internal fun fatigueCaptureRows(span: AcceptedFatigueSpan, gen: String): List<FatigueCaptureInterval> {
+    if (span.endWall - span.startWall !in 1L..45_000L) return emptyList()
+    val midnight = java.time.Instant.ofEpochMilli(span.endWall).atZone(TRIP_ZONE)
+        .toLocalDate().atStartOfDay(TRIP_ZONE).toInstant().toEpochMilli()
+    fun row(a: Long, b: Long) = FatigueCaptureInterval(a, b, span.moving, gen, span.inPilot)
+    return if (midnight in (span.startWall + 1) until span.endWall)
+        listOf(row(span.startWall, midnight), row(midnight, span.endWall))
+    else listOf(row(span.startWall, span.endWall))
 }

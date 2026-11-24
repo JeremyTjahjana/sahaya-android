@@ -11,6 +11,14 @@ import java.time.Instant
 class BmkgParserTest {
     private val now=Instant.parse("2026-11-22T23:30:00Z")
     private fun body()=InstrumentationRegistry.getInstrumentation().context.assets.open("bmkg-forecast-synthetic.json").bufferedReader().use { it.readText() }
+    @Test fun optionalHumidityDoesNotBreakForecastCard() {
+        val missing=parseBmkgWeather(body(),now)
+        val valid=parseBmkgWeather(body().replace("\"t\":30","\"t\":30,\"hu\":65"),now)
+        assertEquals(missing.forecastSlots.size,valid.forecastSlots.size)
+        assertTrue(valid.forecastSlots.any { it.hu==65.0 })
+        val invalid=parseBmkgWeather(body().replace("\"t\":30","\"t\":30,\"hu\":101"),now)
+        assertTrue(invalid.forecastSlots.all { it.hu==null })
+    }
     @Test fun futureSlotIsNotCurrent() {
         val parsed=parseBmkgWeather(body(),now)
         assertNull(parsed.current)

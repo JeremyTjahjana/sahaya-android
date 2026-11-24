@@ -23,6 +23,10 @@ val pilotEnabled = providers.gradleProperty("SAHAYA_PILOT_ONLINE").orElse("false
 val authEnabled = pilotEnabled || providers.gradleProperty("SAHAYA_AUTH_ENABLED").orElse("false").get().toBooleanStrict()
 val authEmulatorQa = providers.gradleProperty("SAHAYA_AUTH_EMULATOR_QA").orElse("false").get().toBooleanStrict()
 require(!authEmulatorQa || !authEnabled) { "Auth emulator QA must not package live Firebase configuration" }
+val fatigueQa = providers.gradleProperty("SAHAYA_FATIGUE_QA").orElse("false").get().toBooleanStrict()
+require(!fatigueQa || (!placesEnabled && !pilotEnabled && !authEnabled && !authEmulatorQa)) {
+    "Fatigue QA must not activate Places, Auth or community"
+}
 val pilot = if (pilotFile.isFile) JsonSlurper().parse(pilotFile) as Map<*, *> else null
 val projectInfo = pilot?.get("project_info") as? Map<*, *>
 val debugClient = (pilot?.get("client") as? List<*>)?.filterIsInstance<Map<*, *>>()?.singleOrNull {
@@ -50,11 +54,20 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         manifestPlaceholders["AUTH_QA_CLEARTEXT"] = "false"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 13
-        versionName = "0.4.8"
+        versionCode = 14
+        versionName = "0.4.9"
     }
+    sourceSets.getByName("debug").java.srcDir(if (fatigueQa) "src/fatigueQa/java" else "src/fatiguePublic/java")
+    sourceSets.getByName("release").java.srcDir("src/fatiguePublic/java")
+    if (fatigueQa) {
+        sourceSets.maybeCreate("testDebug").java.srcDir("src/testFatigueQa/java")
+        sourceSets.maybeCreate("androidTestDebug").java.srcDir("src/androidTestFatigueQa/java")
+    }
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     buildTypes {
+        release { buildConfigField("boolean", "FATIGUE_QA", "false") }
         debug {
+            buildConfigField("boolean", "FATIGUE_QA", fatigueQa.toString())
             applicationIdSuffix = ".test"
             if (authEmulatorQa) manifestPlaceholders["AUTH_QA_CLEARTEXT"] = "true"
             if (authEnabled) {
@@ -86,8 +99,12 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.9.1")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
+    implementation("androidx.health.connect:connect-client:1.1.0")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.09.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
@@ -96,3 +113,10 @@ dependencies {
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    if (fatigueQa) it.enable = false
+}
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("fatigue.qa", fatigueQa.toString())
+}

@@ -336,6 +336,17 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val extras = rememberPlaceExtras()
     val community = rememberRestCommunity()
     val sim by DevSimulation.state.collectAsState()
+    var fatigueRefresh by remember { mutableIntStateOf(0) }
+    var fatiguePanel by remember { mutableStateOf(false) }
+    var fatigueDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    var performanceDate by remember { mutableStateOf<String?>(null) }
+    val fatigue = rememberFatigueLive(fatigueRefresh, !sim.enabled && !BuildConfig.FATIGUE_QA)
+    BackHandler(fatigueDate != null) { fatigueDate = null }
+    if (fatiguePanel) FatigueDetailSheet(fatigue.result, fatigue.breaks,
+        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, extra = {
+            if (fatigue.result.rideMinutes == null && (fatigue.recordedMinutes ?: 0.0) > 0) Txt("Tercatat sebagian · ${fatigue.recordedMinutes?.toInt()} menit bergerak")
+            FatigueConfirmBreak(fatigue) { fatigueRefresh++ }
+        })
     var contribution by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
     val activity = context as MainActivity
     LaunchedEffect(activity.stopContribution) {
@@ -433,12 +444,16 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         fuelDone = request
     }
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight()) {
-        key(tab) {
+        if (fatigueDate != null) Box(Modifier.weight(1f)) {
+            FatigueDailyScreen(fatigueDate!!, fatigue.result, recordedMinutes = fatigue.recordedMinutes, snapshots = fatigue.snapshots) { fatigueDate = null }
+        } else key(tab) {
             if (tab == 0 || tab == 1) DataRefresh(pulling, refreshAll, Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                     Gap(10)
                     if (tab == 0) {
-                        Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, sim, shown, selectPlace)
+                        Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, sim, shown, selectPlace, fatigue.result) {
+                            fatigueRefresh++; fatiguePanel = true
+                        }
                         HomePlaces(nearby, shown, extras, sim.enabled, placesConsent,
                             { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true, photoRefresh = refresh)
                     } else Conditions(weather, air, fuel, fuelBusy, !sim.enabled && !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
@@ -447,7 +462,8 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             } else Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 4) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
                 if (tab != 2) Gap(10)
                 when (tab) {
-                    2 -> Performance(prefs, onInfo, position.location)
+                    2 -> Performance(prefs, onInfo, position.location, performanceDate,
+                        { performanceDate = it }, { fatigueRefresh++; fatigueDate = it })
                     3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, sim, placesConsent,
                         { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll,
                         onAdd = { contribution = if (sim.enabled) Triple(sim.latitude, sim.longitude, true)
@@ -511,7 +527,8 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 @Composable private fun Home(
     p: ProfileDraft, nav: (Int) -> Unit, weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?,
     position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
-    sim: SimulationState, places: List<PlaceDistance>, selectPlace: (PlaceDistance) -> Unit
+    sim: SimulationState, places: List<PlaceDistance>, selectPlace: (PlaceDistance) -> Unit,
+    fatigue: FatigueResult, openFatigue: () -> Unit
 ) {
     val simulated = sim.enabled
     val tracking by DriveTracking.status.collectAsState()
@@ -520,7 +537,8 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val prices = fuel?.getOrNull()?.prices.orEmpty().map { it.rupiah }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Txt(p.name.takeIf { it.isNotBlank() }?.let { "Halo, $it" } ?: "Selamat datang", 30, true, modifier = Modifier.weight(1f), max = 2)
-        Art(R.drawable.v3_helmet, Modifier.size(44.dp).background(Pale, CircleShape))
+        if (!simulated) Box(Modifier.widthIn(max = 154.dp).weight(1f)) { FatigueScoreBadge(fatigue, openFatigue) }
+        else Art(R.drawable.v3_helmet, Modifier.size(44.dp).background(Pale, CircleShape))
     }
     Gap(8)
     Box(Modifier.clip(CircleShape).background(if (tracking == TrackingStatus.Ready && !simulated) Mint else Pale)
@@ -734,8 +752,9 @@ private fun airBandColor(band: AirBand): Color = when (band) {
     }
 }
 
-@Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?) {
-    TripPerformance(prefs, info, location)
+@Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?,
+    selectedDate: String?, selectDate: (String?) -> Unit, onSummary: (java.time.LocalDate) -> Unit) {
+    TripPerformance(prefs, info, location, selectedDate, selectDate, onSummary)
 }
 
 private fun openNotificationSettings(context: android.content.Context) {
@@ -862,7 +881,9 @@ internal fun distanceLabel(meters: Double): String {
         ReminderSetting(prefs)
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
+    if (!BuildConfig.FATIGUE_QA) FatigueSleepSettings()
     DevSetting()
+    FatigueQaEntry(DevSimulation.state.collectAsState().value.enabled)
     detail?.let { name ->
         AlertDialog(onDismissRequest = { detail = null }, title = { Txt(name, 20, true) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {

@@ -37,7 +37,8 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     points.groupBy { Triple(it.shift,it.day,it.segment) }.values.map { group -> group.map { it.lat to it.lon } }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun TripPerformance(prefs: SharedPreferences, info: (String)->Unit, location: android.location.Location? = null) {
+@Composable internal fun TripPerformance(prefs: SharedPreferences, info: (String)->Unit, location: android.location.Location? = null,
+    selectedDate: String? = null, selectDate: (String?) -> Unit = {}, onSummary: (LocalDate) -> Unit = {}) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val sim by DevSimulation.state.collectAsState()
@@ -88,7 +89,6 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     }
     var erase by remember { mutableStateOf<String?>(null) }
     var currentDate by remember { mutableStateOf(LocalDate.now(TRIP_ZONE)) }
-    var selectedDate by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
     val today = selectedDate?.takeIf { it >= currentDate.minusDays(6).toString() && it <= currentDate.toString() } ?: currentDate.toString()
@@ -133,7 +133,7 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                     TripPill(if (today == currentDate.toString()) "Hari Ini · $dayName" else dayName, 15) { menu=true }
                     DropdownMenu(menu, { menu=false }) {
                         dates.forEach { day -> DropdownMenuItem(text={ Txt(day.format(dateLabel) + if (day.toString() in days && !sim.enabled) " · Ada catatan" else "", 13) },
-                            onClick={ selectedDate=day.toString().takeUnless { day == currentDate }; menu=false }) }
+                            onClick={ selectDate(day.toString().takeUnless { day == currentDate }); menu=false }) }
                     }
                 }
                 TripPill("Riwayat", 7) { history=true }
@@ -164,12 +164,13 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                             } else TrackingStarter.setEnabled(context, false)
                         }, modifier=Modifier.semantics { contentDescription="Pelacakan GPS" })
                     }
+                    if (!sim.enabled) TextButton(onClick = { onSummary(LocalDate.parse(today)) }) { Txt("Lihat ringkasan", 14, true) }
                     val work = if (sim.enabled) sim.workMs else dailyWork
                     val minutes = (work ?: 0L)/60_000
                     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Txt(if (work == null) "—" else "${minutes/60} j ${minutes%60} m", 22, true)
-                            Txt("Durasi kerja", 12)
+                            Txt("Durasi pencatatan aktif", 12)
                         }
                         Column(Modifier.weight(1f)) {
                             Txt(if (lines.none { it.size > 1 }) "—" else "${NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits=1 }.format(distance/1000)} km", 22, true)
@@ -185,7 +186,7 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
             Txt("7 hari kalender WIB · Tersimpan di perangkat",12)
             val recorded=dates.filter { it.toString() in days && !sim.enabled }
             if (recorded.isEmpty()) Txt("Belum ada perjalanan tercatat.",13)
-            recorded.forEach { day -> TextButton(onClick={selectedDate=day.toString().takeUnless { day==currentDate }; history=false}) { Txt(day.format(dateLabel) + if (day==currentDate) " · Hari ini" else "",13,true) } }
+            recorded.forEach { day -> TextButton(onClick={selectDate(day.toString().takeUnless { day==currentDate }); history=false}) { Txt(day.format(dateLabel) + if (day==currentDate) " · Hari ini" else "",13,true) } }
             if (recorded.isNotEmpty()) {
                 if (today in days) TextButton(onClick={history=false; erase=today}) { Txt("Hapus rute $dayName",12,true) }
                 TextButton(onClick={history=false; erase="all"}) { Txt("Hapus semua rute",12,true) }

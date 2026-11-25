@@ -7,38 +7,54 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class ReminderKind(val title: String, val messages: List<String>) {
-    Work("😴 Waktunya pertimbangkan istirahat", listOf(
+    Work("😴🛑 Waktunya pertimbangkan istirahat", listOf(
         "Sudah lama bekerja. Kalau memungkinkan, menepi di tempat aman dan rehat sebentar.",
         "Mau jeda sebentar? Pilih tempat yang aman sebelum melanjutkan perjalanan.",
         "Pertimbangkan istirahat sejenak. Cari tempat aman untuk berhenti jika perlu.",
     )),
-    Stop("Sudah berhenti 5 menit", listOf("Ini tempat istirahat umum? Jangan bagikan lokasi pribadi atau pelanggan.")),
+    Stop("🛋️ Apakah Anda sedang beristirahat?", listOf(
+        "Sahaya mendeteksi Anda tidak keluar atau berpindah lokasi selama 10 menit terakhir. Catat waktu ini sebagai istirahat agar skor lelahmu berkurang?",
+    )),
 }
 
 internal data class ReminderEvent(
@@ -53,6 +69,16 @@ internal data class ReminderEvent(
     // Each kind/source owns a system notification slot; exact event ID guards against stale taps.
     val slot get() = 81 + (if (kind == ReminderKind.Stop) 1 else 0) + (if (simulated) 2 else 0)
     val title get() = if (simulated) "Simulasi · ${kind.title}" else kind.title
+}
+
+internal fun isNearKnownFoodPlace(lat: Double, lon: Double, places: List<PlaceDistance>, radiusMeters: Float = 100f): Boolean {
+    val result = FloatArray(1)
+    return places.any { item ->
+        item.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && run {
+            Location.distanceBetween(lat, lon, item.place.latitude, item.place.longitude, result)
+            result[0] <= radiusMeters
+        }
+    }
 }
 
 /** Dispatch from the main thread (Activity lifecycle, GPS listener, or simulation scope). */
@@ -101,12 +127,15 @@ internal object ReminderEvents {
     fun dismissStop(context: Context, id: String) = remove(context) { it.kind == ReminderKind.Stop && it.id == id }
 
     fun offerTrip(context: Context, shift: Long, durationMillis: Long) {
-        enqueue(context, ReminderEvent(ReminderKind.Work,false,durationMillis,id="trip:$shift"))
+        enqueue(context, ReminderEvent(ReminderKind.Work, false, durationMillis, id = "trip:$shift"))
     }
-    fun reconcileTrips(context: Context, ids: Set<String>) = remove(context) { !it.simulated && it.kind==ReminderKind.Work && it.id !in ids }
+    fun reconcileTrips(context: Context, ids: Set<String>) = remove(context) { !it.simulated && it.kind == ReminderKind.Work && it.id !in ids }
     fun clearReal(context: Context) = remove(context) { !it.simulated }
     fun onRealStop(context: Context, lat: Double, lon: Double, durationMillis: Long) =
         onStop(context, lat, lon, durationMillis, false)
+
+    fun triggerTestStop(context: Context, lat: Double, lon: Double) =
+        onStop(context, lat, lon, STOP_MILLIS, true)
 
     fun clearRealStop(context: Context) = remove(context) { !it.simulated && it.kind == ReminderKind.Stop }
     fun onStopMovement(context: Context, simulated: Boolean) = remove(context) {
@@ -115,8 +144,8 @@ internal object ReminderEvents {
     }
     fun clearSimulated(context: Context) = remove(context) { it.simulated }
     fun dismiss(context: Context, id: String) {
-        if (id.startsWith("trip:")) TripNotices.acknowledge(context,id)
-        remove(context) { it.id==id }
+        if (id.startsWith("trip:")) TripNotices.acknowledge(context, id)
+        remove(context) { it.id == id }
     }
 
     private fun onStop(context: Context, lat: Double, lon: Double, durationMillis: Long, simulated: Boolean) {
@@ -132,7 +161,7 @@ internal object ReminderEvents {
     }
 
     private fun stopAllowed(context: Context, simulated: Boolean): Boolean =
-        if (simulated) false
+        if (simulated) true
         else context.getSharedPreferences("work", Context.MODE_PRIVATE).trackingAllowed()
 
     private fun enqueue(context: Context, item: ReminderEvent) {
@@ -179,8 +208,8 @@ internal object ReminderEvents {
                 Intent(context, StopDismissReceiver::class.java).setAction(ACTION_DISMISS_STOP).putExtra(EXTRA_REMINDER_ID, item.id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
             notice.setTimeoutAfter(remaining).setDeleteIntent(notRest)
-                .addAction(Notification.Action.Builder(null, "Tandai tempat", open).build())
-                .addAction(Notification.Action.Builder(null, "Bukan", notRest).build())
+                .addAction(Notification.Action.Builder(null, "Ya, sedang istirahat", open).build())
+                .addAction(Notification.Action.Builder(null, "Tidak", notRest).build())
         }
         try {
             manager.notify(item.slot, notice.build())
@@ -199,29 +228,121 @@ internal class StopDismissReceiver : BroadcastReceiver() {
 }
 
 /** Place above bottom navigation. Contributions are handed to the host only after a tap. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReminderStrip(onPlaces: ()->Unit, suggestions: List<PlaceDistance>, onChoose: (PlaceDistance)->Unit, onPause: ()->Unit, onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit) {
+internal fun ReminderStrip(
+    onPlaces: () -> Unit,
+    suggestions: List<PlaceDistance>,
+    nearbyPlaces: List<PlaceDistance> = suggestions,
+    onChoose: (PlaceDistance) -> Unit,
+    onPause: () -> Unit,
+    onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val pending by ReminderEvents.pending.collectAsState()
+    var askPlaceContribution by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
+
+    askPlaceContribution?.let { (lat, lon, simulated) ->
+        ModalBottomSheet(
+            onDismissRequest = { askPlaceContribution = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color.White,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(color = OnboardingMint, shape = CircleShape) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        NavGlyph(3, OnboardingGreen)
+                        Txt("Tempat istirahat baru", 13, true, OnboardingGreen)
+                    }
+                }
+                Txt("Bantu kami mengenal tempat ini", 22, true)
+                Txt(
+                    "Lokasi ini belum terdaftar sebagai tempat makan atau istirahat di sekitar. Tambahkan agar bermanfaat untuk pengemudi lain?",
+                    14,
+                    color = Color(0xFF4F6255),
+                )
+                Spacer(Modifier.size(4.dp))
+                Button(
+                    onClick = {
+                        askPlaceContribution = null
+                        onContribute(lat, lon, simulated)
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28B463), contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                ) { Txt("Tambah Tempat", 15, true, Color.White) }
+                TextButton(
+                    onClick = { askPlaceContribution = null },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                ) { Txt("Nanti Saja", 14, true, Color(0xFF4F6255)) }
+            }
+        }
+    }
+
     val item = pending.firstOrNull() ?: return
     val dismiss = { ReminderEvents.dismiss(context, item.id) }
     if (item.kind == ReminderKind.Work) {
         RestSheet(item, suggestions, onChoose, onPlaces, onPause, dismiss)
         return
     }
-    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${item.title} · ${durationClock(item.durationMillis)}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-            Text(item.kind.messages.single(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                TextButton(dismiss) { Text("Bukan") }
-                TextButton(onClick = {
-                    val stop = ReminderEvents.takeStopContribution(context, item.id)
-                    if (stop?.latitude != null && stop.longitude != null) onContribute(stop.latitude, stop.longitude, stop.simulated)
-                }) { Text("Tandai tempat") }
+    val minutes = (item.durationMillis / 60_000L).coerceAtLeast(10L)
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(44.dp).background(OnboardingMint, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Txt("🛋️", 22)
+                }
+                Surface(color = OnboardingMint, shape = CircleShape) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        NavGlyph(7, OnboardingGreen)
+                        Txt("Terdeteksi $minutes Menit", 13, true, OnboardingGreen)
+                    }
+                }
             }
+            Txt("Apakah Anda Sedang Beristirahat?", 22, true)
+            Txt(
+                "Sahaya mendeteksi Anda tidak keluar atau berpindah lokasi selama $minutes menit terakhir. Catat waktu ini sebagai istirahat agar skor lelahmu berkurang?",
+                14,
+                color = Color(0xFF4F6255),
+            )
+            Spacer(Modifier.size(4.dp))
+            Button(
+                onClick = {
+                    val stop = ReminderEvents.takeStopContribution(context, item.id)
+                    val lat = stop?.latitude
+                    val lon = stop?.longitude
+                    if (lat != null && lon != null && !isNearKnownFoodPlace(lat, lon, nearbyPlaces)) {
+                        askPlaceContribution = Triple(lat, lon, false)
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28B463), contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            ) { Txt("Ya, Sedang Istirahat", 15, true, Color.White) }
+            TextButton(
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) { Txt("Tidak, Tetap Aktif", 15, true, Color(0xFF1A2E22)) }
         }
     }
 }

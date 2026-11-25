@@ -34,15 +34,15 @@ internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (!consented()) { dismissAllowingStateLoss(); return }
-        val status = view.findViewById<android.widget.TextView>(R.id.sahaya_google_detail_status)
-        view.findViewById<View>(R.id.sahaya_google_close).setOnClickListener { dismiss() }
-        view.findViewById<View>(R.id.sahaya_google_close_bottom)?.setOnClickListener { dismiss() }
+        val status = view.findViewById<android.widget.TextView?>(R.id.sahaya_google_detail_status)
+        view.findViewById<View?>(R.id.sahaya_google_close)?.setOnClickListener { dismiss() }
+        view.findViewById<View?>(R.id.sahaya_google_close_bottom)?.setOnClickListener { dismiss() }
         if (!BuildConfig.PLACES_ENABLED || !requireContext().googleMapsReady() || newPlacesClient(requireContext())==null) {
-            status.text="Detail Google belum diaktifkan. Tutup untuk kembali ke daftar."
+            status?.text="Detail Google belum diaktifkan. Tutup untuk kembali ke daftar."
             return
         }
         val id = requireArguments().getString(ARG) ?: return dismiss()
-        view.findViewById<View>(R.id.sahaya_google_external).setOnClickListener {
+        view.findViewById<View?>(R.id.sahaya_google_external)?.setOnClickListener {
             val uri=android.net.Uri.parse("https://www.google.com/maps/search/").buildUpon()
                 .appendQueryParameter("api","1").appendQueryParameter("query","Tempat").appendQueryParameter("query_place_id",id).build()
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,uri)) } catch (_: android.content.ActivityNotFoundException) { }
@@ -53,12 +53,12 @@ internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
             Orientation.VERTICAL, R.style.SahayaPlacesTheme,
         )
         fragment.setPlaceLoadListener(object : PlaceLoadListener {
-            override fun onSuccess(place: Place) { if (consented() && this@GooglePlaceSheet.view === view) status.visibility = View.GONE }
+            override fun onSuccess(place: Place) { if (consented() && this@GooglePlaceSheet.view === view) status?.visibility = View.GONE }
             override fun onFailure(e: Exception) {
-                if (consented() && this@GooglePlaceSheet.view === view) { status.visibility = View.VISIBLE; status.text = "Detail Google belum tersedia" }
+                if (consented() && this@GooglePlaceSheet.view === view) { status?.visibility = View.VISIBLE; status?.text = "Detail Google belum tersedia" }
             }
         })
-        if (restored != null) { status.text="Detail dipulihkan. Jika kosong, tutup lalu ketuk tempat untuk mencoba kembali."; return }
+        if (restored != null) { status?.text="Detail dipulihkan. Jika kosong, tutup lalu ketuk tempat untuk mencoba kembali."; return }
         childFragmentManager.beginTransaction().replace(R.id.sahaya_google_details_container, fragment, CHILD).commitNow()
         view.post { if (consented() && this.view === view && isAdded && fragment.isAdded) fragment.loadWithPlaceId(id) }
     }

@@ -3,7 +3,7 @@ package id.sahaya.app
 import kotlin.math.cos
 import kotlin.math.hypot
 
-internal const val STOP_MILLIS = 5 * 60_000L
+internal const val STOP_MILLIS = 10 * 60_000L
 
 /** Requires a recent drive and continuous accurate fixes at one spot. Never classifies a stop as rest. */
 internal class StopWindow {

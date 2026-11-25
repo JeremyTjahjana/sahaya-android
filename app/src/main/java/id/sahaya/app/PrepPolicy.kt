@@ -25,15 +25,15 @@ internal fun duePrep(shift: ShiftWindow, now: Instant): PrepMoment? {
 }
 
 internal enum class DriverWeather(val title: String, val messages: List<String>) {
-    Hot("☀️ Ingat minum", listOf(
-        "Diprakirakan panas. Siapkan air minum untuk perjalanan.",
-        "Cuaca diprakirakan panas. Isi botol minum sebelum berangkat.",
-        "Hari ini diprakirakan panas saat shift. Saat menepi dengan aman, sempatkan minum.",
+    Hot("☀️💧 Ingat minum", listOf(
+        "☀️ Diprakirakan panas. Siapkan air minum untuk perjalanan.",
+        "💧 Cuaca diprakirakan panas. Isi botol minum sebelum berangkat.",
+        "☀️💧 Hari ini diprakirakan panas saat shift. Saat menepi dengan aman, sempatkan minum.",
     )),
-    Rain("🌧️ Bawa jas hujan", listOf(
-        "Ada prakiraan hujan. Siapkan jas hujan sebelum berangkat.",
-        "Hujan diprakirakan saat shift. Simpan jas hujan di tempat yang mudah dijangkau.",
-        "Diprakirakan hujan. Kalau perlu memakai jas hujan, menepi dulu di tempat aman.",
+    Rain("🌧️☔ Bawa jas hujan", listOf(
+        "🌧️ Ada prakiraan hujan. Siapkan jas hujan sebelum berangkat.",
+        "☔ Hujan diprakirakan saat shift. Simpan jas hujan di tempat yang mudah dijangkau.",
+        "🌧️☔ Diprakirakan hujan. Kalau perlu memakai jas hujan, menepi dulu di tempat aman.",
     )),
 }
 internal fun weatherReminders(advice: PrepAdvice): List<DriverWeather> = buildList {

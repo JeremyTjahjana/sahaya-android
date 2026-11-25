@@ -56,23 +56,38 @@ internal fun rideDuration(minutes: Double?): String {
     Canvas(modifier.fillMaxWidth().height(9.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(score.toFloat(), 0f..100f) }) {
         val gap = 3.dp.toPx()
         val segment = (size.width - 8 * gap) / 9
+        val softGradient = Brush.horizontalGradient(
+            listOf(FatigueGreen.copy(alpha = 0.25f), FatigueYellow.copy(alpha = 0.25f), FatigueRed.copy(alpha = 0.25f)),
+            startX = 0f,
+            endX = size.width,
+        )
         val gradient = Brush.horizontalGradient(listOf(FatigueGreen, FatigueYellow, FatigueRed), startX = 0f, endX = size.width)
         repeat(9) { i ->
             val left = i * (segment + gap)
-            drawRoundRect(Color(0xFFE2E4E6), Offset(left, 0f), Size(segment, size.height), CornerRadius(2.5.dp.toPx()))
+            drawRoundRect(softGradient, Offset(left, 0f), Size(segment, size.height), CornerRadius(2.5.dp.toPx()))
             val fraction = (score / 100f * 9 - i).coerceIn(0f, 1f)
             if (fraction > 0) drawRoundRect(gradient, Offset(left, 0f), Size(segment * fraction, size.height), CornerRadius(2.5.dp.toPx()))
         }
     }
 }
 @Composable internal fun FatigueGradientBar(score: Int, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(11.dp).clip(CircleShape)) {
-        drawRect(Color(0xFFE5E7E9))
-        val fillWidth = size.width * (score / 100f).coerceIn(0f, 1f)
-        if (fillWidth > 0f) {
-            val gradient = Brush.horizontalGradient(listOf(FatigueGreen, FatigueYellow, FatigueRed), startX = 0f, endX = size.width)
-            drawRoundRect(gradient, Offset.Zero, Size(fillWidth, size.height), CornerRadius(size.height / 2f))
-        }
+    val clamped = (score / 100f).coerceIn(0f, 1f)
+    Canvas(modifier.fillMaxWidth().height(16.dp)) {
+        val barHeight = 10.dp.toPx()
+        val top = (size.height - barHeight) / 2f
+        val radius = CornerRadius(barHeight / 2f)
+        val softGradient = Brush.horizontalGradient(
+            listOf(FatigueGreen.copy(alpha = 0.28f), FatigueYellow.copy(alpha = 0.28f), FatigueRed.copy(alpha = 0.28f)),
+            startX = 0f,
+            endX = size.width,
+        )
+        val gradient = Brush.horizontalGradient(listOf(FatigueGreen, FatigueYellow, FatigueRed), startX = 0f, endX = size.width)
+        drawRoundRect(softGradient, Offset(0f, top), Size(size.width, barHeight), radius)
+        val fillWidth = (size.width * clamped).coerceAtLeast(barHeight)
+        drawRoundRect(gradient, Offset(0f, top), Size(fillWidth, barHeight), radius)
+        val thumbX = (size.width * clamped).coerceIn(barHeight / 2f, size.width - barHeight / 2f)
+        drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(thumbX, size.height / 2f))
+        drawCircle(fatigueScoreColor(score), radius = 4.5.dp.toPx(), center = Offset(thumbX, size.height / 2f))
     }
 }
 @Composable internal fun FatigueScoreBadge(result: FatigueResult, example: Boolean = false, open: () -> Unit) {

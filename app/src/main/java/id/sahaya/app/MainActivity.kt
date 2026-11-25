@@ -276,7 +276,6 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             Art(R.drawable.v3_helmet, Modifier.size(155.dp).scale(zoom), "Logo helm Sahaya")
             Txt("Sahaya", 55, true, Deep); Txt("Teman baik di perjalanan kerja.", 14)
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 99.dp)) { Chip("Kota Bogor") }
     }
 }
 
@@ -536,7 +535,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         val restPlaces = shown
         val recommendations = restPlaces.filter { it.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && it.meters <= 5_000 }.sortedBy { it.meters }.take(3)
         ReminderStrip(onPlaces = { nearby.restOnly=true; if (position.location==null) locationRequest++; nearby.restSuggestions(); navigate(3) },
-            suggestions = recommendations, onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
+            suggestions = recommendations, nearbyPlaces = restPlaces, onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
             onPause = { context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
         if (tab == 0) {
             val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }

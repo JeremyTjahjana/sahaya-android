@@ -54,8 +54,8 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         manifestPlaceholders["AUTH_QA_CLEARTEXT"] = "false"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 18
-        versionName = "0.5.2"
+        versionCode = 19
+        versionName = "0.5.3"
     }
     sourceSets.getByName("debug").java.srcDir(if (fatigueQa) "src/fatigueQa/java" else "src/fatiguePublic/java")
     sourceSets.getByName("release").java.srcDir("src/fatiguePublic/java")

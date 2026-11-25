@@ -284,35 +284,48 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                 onClick = {
                     sendTestNotification(
                         9101,
-                        "Cuaca akan panas · Bawa minum",
-                        "Suhu diperkirakan terik. Siapkan air minum yang cukup saat berkendara.",
+                        "☀️💧 Cuaca akan panas · Bawa minum",
+                        "☀️ Suhu diperkirakan terik. Siapkan air minum yang cukup saat berkendara.",
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-heat"),
-            ) { Txt("Tes Pengingat Panas (Bawa Minum)", 13, true, OnboardingGreen) }
+            ) { Txt("☀️💧 Tes Pengingat Panas (Bawa Minum)", 13, true, OnboardingGreen) }
             OutlinedButton(
                 onClick = {
                     sendTestNotification(
                         9102,
-                        "Prakiraan hujan · Siapkan jas hujan",
-                        "Hujan diperkirakan turun sebentar lagi. Siapkan jas hujan sebelum jalan.",
+                        "🌧️☔ Prakiraan hujan · Siapkan jas hujan",
+                        "🌧️ Hujan diperkirakan turun sebentar lagi. Siapkan jas hujan sebelum jalan.",
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-rain"),
-            ) { Txt("Tes Pengingat Hujan (Jas Hujan)", 13, true, OnboardingGreen) }
+            ) { Txt("🌧️☔ Tes Pengingat Hujan (Jas Hujan)", 13, true, OnboardingGreen) }
             OutlinedButton(
                 onClick = {
                     sendTestNotification(
                         9103,
-                        "Sudah 3 jam berkendara nonstop",
-                        "Luangkan 15–20 menit untuk istirahat dan minum agar fokus tetap terjaga.",
+                        "😴🛑 Sudah 3 jam berkendara nonstop",
+                        "🛑 Luangkan 15–20 menit untuk istirahat dan minum agar fokus tetap terjaga.",
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-rest"),
-            ) { Txt("Tes Notifikasi Istirahat 3 Jam Nonstop", 13, true, OnboardingGreen) }
+            ) { Txt("😴🛑 Tes Notifikasi Istirahat 3 Jam Nonstop", 13, true, OnboardingGreen) }
+            OutlinedButton(
+                onClick = {
+                    sendTestNotification(
+                        9104,
+                        "🛋️ Apakah Anda sedang beristirahat?",
+                        "🕒 Sahaya mendeteksi Anda tidak berpindah lokasi selama 10 menit terakhir.",
+                    )
+                    ReminderEvents.triggerTestStop(context, BOGOR_LAT, BOGOR_LON)
+                    close()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-stop10"),
+            ) { Txt("🛋️ Tes Deteksi Istirahat 10 Menit", 13, true, OnboardingGreen) }
             notifFeedback?.let { Txt(it, 12, color = OnboardingGreen) }
         }
         Button(

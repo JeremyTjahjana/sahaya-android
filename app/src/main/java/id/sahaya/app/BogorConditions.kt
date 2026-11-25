@@ -27,6 +27,65 @@ private suspend fun readConditionsPage(url: String): String = withContext(Dispat
 
 internal suspend fun loadBogorWeather(context: android.content.Context, manual: Boolean=false): BogorWeather = WeatherRepository.load(context,manual)
 
+internal fun wmoWeatherDescription(code: Int): String = when (code) {
+    0 -> "Cerah"
+    1, 2 -> "Cerah berawan"
+    3 -> "Berawan"
+    45, 48 -> "Berkabut"
+    51, 53, 55, 56, 57 -> "Gerimis"
+    61, 80 -> "Hujan ringan"
+    63, 81 -> "Hujan sedang"
+    65, 66, 67, 82 -> "Hujan lebat"
+    95, 96, 99 -> "Hujan petir"
+    else -> "Berawan"
+}
+
+internal fun buildHourlyForecast(
+    times: List<String>,
+    temps: List<Double>,
+    codes: List<Int>,
+    now: LocalDateTime = LocalDateTime.now(TRIP_ZONE),
+): List<WeatherPeriod> {
+    val floorNow = now.withMinute(0).withSecond(0).withNano(0)
+    val result = mutableListOf<WeatherPeriod>()
+    for (i in 0 until minOf(times.size, temps.size, codes.size)) {
+        val t = runCatching { LocalDateTime.parse(times[i]) }.getOrNull() ?: continue
+        if (t.isBefore(floorNow)) continue
+        val temp = temps[i]
+        if (!temp.isFinite()) continue
+        result += WeatherPeriod(t, kotlin.math.round(temp).toInt(), wmoWeatherDescription(codes[i]))
+        if (result.size >= 24) break
+    }
+    return result
+}
+
+internal fun parseHourlyForecastJson(body: String, now: LocalDateTime = LocalDateTime.now(TRIP_ZONE)): List<WeatherPeriod> {
+    val hourly = JSONObject(body).getJSONObject("hourly")
+    val timesArr = hourly.getJSONArray("time")
+    val tempsArr = hourly.getJSONArray("temperature_2m")
+    val codesArr = hourly.getJSONArray("weather_code")
+    val count = minOf(timesArr.length(), tempsArr.length(), codesArr.length())
+    val times = List(count) { timesArr.getString(it) }
+    val temps = List(count) { tempsArr.optDouble(it, Double.NaN) }
+    val codes = List(count) { codesArr.optInt(it, 3) }
+    return buildHourlyForecast(times, temps, codes, now)
+}
+
+internal suspend fun loadHourlyBogorForecast(): List<WeatherPeriod> = withContext(Dispatchers.IO) {
+    val u = "https://api.open-meteo.com/v1/forecast?latitude=-6.5971&longitude=106.8060&hourly=temperature_2m,weather_code&timezone=Asia%2FJakarta&forecast_days=2"
+    val connection = URL(u).openConnection() as HttpURLConnection
+    try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 8_000
+        check(connection.responseCode == 200)
+        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        parseHourlyForecastJson(body)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 internal data class AirReading(val pm25: Double)
 
 internal enum class AirBand(val label: String, val range: String, val advice: String) {

@@ -38,7 +38,7 @@ internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
     val trigger = !state.notified && total >= TRIP_REST_MS
     val written = state.written
     val save = newSegment || written == null ||
-        (fix.elapsed - written.elapsed >= 5_000L && distance(written, fix) >= 15.0)
+        (fix.elapsed - written.elapsed >= 5_000L && distance(written, fix) >= 100.0)
     return CaptureStep(state.copy(activeMs = total,
         movingMs = state.movingMs + if (moving) dt else 0,
         segment = state.segment + if (newSegment) 1 else 0,

@@ -24,8 +24,8 @@ class MigrationPolicyTest {
     }
     @Test fun quotaRolloverAndClockRollback() {
         val day = LocalDate.of(2026,11,23)
-        assertNull(nextProviderCount(day, 4, day, PlaceCall.Nearby))
-        assertEquals(1, nextProviderCount(day, 4, day.plusDays(1), PlaceCall.Nearby))
+        assertNull(nextProviderCount(day, PlaceCall.Nearby.limit, day, PlaceCall.Nearby))
+        assertEquals(1, nextProviderCount(day, PlaceCall.Nearby.limit, day.plusDays(1), PlaceCall.Nearby))
         assertNull(nextProviderCount(day, 1, day.minusDays(1), PlaceCall.Detail))
     }
     @Test fun staleRequestsCannotOverwriteNextCategory() {

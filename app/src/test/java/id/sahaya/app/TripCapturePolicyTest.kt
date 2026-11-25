@@ -42,4 +42,31 @@ class TripCapturePolicyTest {
         assertEquals(a.next.segment + 1, b.next.segment)
         assertEquals(10_000L, b.next.activeMs)
     }
+
+    @Test fun routePointRequiresAtLeastOneHundredMetersMovement() {
+        val first = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
+        assertNotNull(first.point)
+        val jitter = captureStep(first.next, fix(11_000), 11_000, true) { _, _ -> 99.0 }
+        assertNull(jitter.point)
+        val moved = captureStep(jitter.next, fix(21_000), 21_000, true) { _, _ -> 100.0 }
+        assertNotNull(moved.point)
+    }
+
+    @Test fun hourlyForecastParserFiltersPastAndMapsWmoCodes() {
+        assertEquals("Cerah", wmoWeatherDescription(0))
+        assertEquals("Hujan ringan", wmoWeatherDescription(61))
+        assertEquals("Hujan petir", wmoWeatherDescription(95))
+        val now = java.time.LocalDateTime.of(2026, 11, 25, 14, 20)
+        val items = buildHourlyForecast(
+            times = listOf("2026-11-25T13:00", "2026-11-25T14:00", "2026-11-25T15:00"),
+            temps = listOf(30.4, 29.6, 27.1),
+            codes = listOf(0, 61, 95),
+            now = now,
+        )
+        assertEquals(2, items.size)
+        assertEquals(30, items[0].temperature)
+        assertEquals("Hujan ringan", items[0].description)
+        assertEquals(27, items[1].temperature)
+        assertEquals("Hujan petir", items[1].description)
+    }
 }

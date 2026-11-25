@@ -43,14 +43,14 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val tracking by DriveTracking.status.collectAsState()
-    var enabled by remember { mutableStateOf(prefs.getBoolean(TRACKING_ENABLED,false)) }
-    var paused by remember { mutableStateOf(prefs.getBoolean(TRACKING_PAUSED,false)) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean(TRACKING_ENABLED, true)) }
+    var paused by remember { mutableStateOf(prefs.getBoolean(TRACKING_PAUSED, false)) }
     var accessRevision by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(prefs, lifecycle) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == TRACKING_ENABLED || key == null) enabled = prefs.getBoolean(TRACKING_ENABLED,false)
-            if (key == TRACKING_PAUSED || key == null) paused = prefs.getBoolean(TRACKING_PAUSED,false)
+            if (key == TRACKING_ENABLED || key == null) enabled = prefs.getBoolean(TRACKING_ENABLED, true)
+            if (key == TRACKING_PAUSED || key == null) paused = prefs.getBoolean(TRACKING_PAUSED, false)
         }
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) accessRevision++ }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -64,6 +64,11 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     val precise = remember(accessRevision) { context.hasPreciseLocation() }
     val gpsEnabled = remember(accessRevision) { context.isLocationEnabled() }
     val hasGms = remember(accessRevision) { context.hasGms() }
+    LaunchedEffect(enabled, paused, precise, canNotify, gpsEnabled, hasGms) {
+        if (recordingSelected(enabled, paused) && hasGms && canNotify && precise && gpsEnabled) {
+            TrackingStarter.startVisible(context)
+        }
+    }
     val requestLocation=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         accessRevision++
         TrackingStarter.startVisible(context)
@@ -158,8 +163,22 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                     tracking == TrackingStatus.Ready -> "Pelacakan Aktif · GPS"
                     else -> "Menunggu GPS"
                 }
-                TripMetricsCard(status, rideMillis != null, rideMillis,
-                    distance.takeIf { lines.any { it.size > 1 } }) { requestAccess() }
+                val trackingOn = recordingSelected(enabled, paused)
+                TripMetricsCard(
+                    status = status,
+                    recorded = rideMillis != null,
+                    rideMillis = rideMillis,
+                    meters = distance.takeIf { lines.any { it.size > 1 } },
+                    trackingEnabled = trackingOn,
+                    onToggleTracking = { on ->
+                        TrackingStarter.setEnabled(context, on)
+                        TrackingStarter.sync(context)
+                        enabled = on
+                        paused = false
+                        if (on) requestAccess()
+                    },
+                    access = { requestAccess() },
+                )
             }
         }
     }
@@ -215,13 +234,29 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
     }
 }
 
-@Composable internal fun TripMetricsCard(status: String, recorded: Boolean, rideMillis: Long?, meters: Double?, access: () -> Unit) {
+@Composable internal fun TripMetricsCard(
+    status: String,
+    recorded: Boolean,
+    rideMillis: Long?,
+    meters: Double?,
+    trackingEnabled: Boolean = true,
+    onToggleTracking: ((Boolean) -> Unit)? = null,
+    access: () -> Unit,
+) {
     val activeDot = status.startsWith("Pelacakan Aktif") || status.startsWith("Siap") || status.startsWith("GPS aktif")
     Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(if (activeDot) Color(0xFF22B55E) else Color(0xFF9EA6A1), CircleShape))
-                Txt(status, 13, true)
+                Txt(status, 13, true, modifier = Modifier.weight(1f))
+                if (onToggleTracking != null) {
+                    Txt(if (trackingEnabled) "Lacak" else "Mati", 12, true, if (trackingEnabled) OnboardingGreen else Color(0xFF617166))
+                    Switch(
+                        checked = trackingEnabled,
+                        onCheckedChange = onToggleTracking,
+                        modifier = Modifier.testTag("kinerja-tracking-switch").semantics { contentDescription = "Lacak perjalanan" },
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {

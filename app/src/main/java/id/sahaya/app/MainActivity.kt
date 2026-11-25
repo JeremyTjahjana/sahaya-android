@@ -24,6 +24,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -152,6 +153,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(0xFFF4F7F4.toInt(), 0xFFF4F7F4.toInt()), navigationBarStyle = SystemBarStyle.light(0xFFFFFFFF.toInt(), 0xFFF4F7F4.toInt()))
         val prefs = getSharedPreferences("work", MODE_PRIVATE)
+        if (!prefs.contains(TRACKING_ENABLED)) prefs.edit().putBoolean(TRACKING_ENABLED, true).apply()
         ScheduleReminder.sync(this)
         if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
@@ -310,9 +312,10 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                     } }
                     Gap(10)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Field(p.start, { put(p.copy(start = it.take(5))) }, "Mulai (JJ:MM)", Modifier.weight(1f)); Field(p.end, { put(p.copy(end = it.take(5))) }, "Selesai (JJ:MM)", Modifier.weight(1f))
+                        TimePickerField("Mulai", p.start, { put(p.copy(start = it)) }, Modifier.weight(1f), separator = ':')
+                        TimePickerField("Selesai", p.end, { put(p.copy(end = it)) }, Modifier.weight(1f), separator = ':')
                     }
-                    if (!p.canAdvance(6)) { Gap(7); Txt("Pilih hari dan jam yang berbeda dalam format JJ:MM.", 12, color = Muted) }
+                    if (!p.canAdvance(6)) { Gap(7); Txt("Pilih hari dan jam mulai serta selesai yang berbeda.", 12, color = Muted) }
                 }
                 7 -> SahayaPermissionPanel()
             }
@@ -351,6 +354,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     var fatigueRefresh by remember { mutableIntStateOf(0) }
     var fatiguePanel by remember { mutableStateOf(false) }
     var fatigueDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    var showHowCalculated by rememberSaveable { mutableStateOf(false) }
     var performanceDate by remember { mutableStateOf<String?>(null) }
     val liveFatigue = rememberFatigueLive(fatigueRefresh, true)
     var today by remember { mutableStateOf(java.time.LocalDate.now(FATIGUE_WIB)) }
@@ -371,9 +375,19 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
     }
-    BackHandler(fatigueDate != null) { fatigueDate = null }
+    BackHandler(fatigueDate != null || showHowCalculated) {
+        if (fatigueDate != null) fatigueDate = null
+        else showHowCalculated = false
+    }
     if (fatiguePanel) FatigueDetailSheet(fatigue.result, fatigue.breaks,
-        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, example = sample != null, extra = {
+        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, example = sample != null,
+        onHowCalculated = {
+            fatiguePanel = false
+            fatigueDate = null
+            showHowCalculated = true
+            navigate(2)
+        },
+        extra = {
             if (fatigue.result.rideMinutes == null && (fatigue.recordedMinutes ?: 0.0) > 0) Txt("Tercatat sebagian · ${fatigue.recordedMinutes?.toInt()} menit bergerak")
             FatigueConfirmBreak(fatigue) { fatigueRefresh++ }
         })
@@ -463,6 +477,9 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         value = conditionsResult { loadBogorWeather(context, request > 0) }
         weatherDone = request
     }
+    val hourlyWeather by produceState<Result<List<WeatherPeriod>>?>(null, refresh) {
+        value = conditionsResult { loadHourlyBogorForecast() }
+    }
     val air by produceState<Result<AirReading>?>(null, refresh) {
         val request = refresh
         value = conditionsResult { loadAirReading() }
@@ -493,14 +510,18 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                         }
                         HomePlaces(nearby, shown, extras, false, placesConsent,
                             { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true, photoRefresh = refresh)
-                    } else Conditions(weather, air, fuel, fuelBusy, !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
+                    } else Conditions(weather, hourlyWeather, air, fuel, fuelBusy, !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
                     Gap(12)
                 }
             } else Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 4) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
                 if (tab != 2) Gap(10)
                 when (tab) {
-                    2 -> Performance(prefs, onInfo, position.location, performanceDate,
-                        { performanceDate = it }, { fatigueRefresh++; fatigueDate = it }, fatigue.result, sample != null)
+                    2 -> if (showHowCalculated) {
+                        FatigueHowCalculatedScreen(fatigue.result) { showHowCalculated = false }
+                    } else {
+                        Performance(prefs, onInfo, position.location, performanceDate,
+                            { performanceDate = it }, { fatigueRefresh++; fatigueDate = it }, fatigue.result, sample != null)
+                    }
                     3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, placesConsent,
                         { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll,
                         onAdd = { contribution = position.location.let { Triple(it?.latitude ?: Double.NaN, it?.longitude ?: Double.NaN, false) } },
@@ -533,6 +554,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                 Column(Modifier.weight(1f).heightIn(min = 55.dp).selectable(tab == j && fatigueDate == null, role = Role.Tab, onClick = {
                     fatigueDate = null
                     fatiguePanel = false
+                    showHowCalculated = false
                     navigate(j)
                 }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Box(Modifier.height(27.dp), contentAlignment = Alignment.Center) { NavGlyph(if (j == 4) 10 else if (j == 2 && tab == j) 16 else j, if (tab == j) Deep else Ink) }
@@ -740,7 +762,7 @@ private fun airBandColor(band: AirBand): Color = when (band) {
 }
 
 @Composable private fun Header(title: String, sub: String) { Txt(title, 30, true); Gap(4); Txt(sub, 12, color = Muted); Gap(16) }
-@Composable private fun Conditions(weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?, fuelBusy: Boolean, canRefresh: Boolean, refreshFuel: () -> Unit) {
+@Composable private fun Conditions(weather: Result<BogorWeather>?, hourlyWeather: Result<List<WeatherPeriod>>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?, fuelBusy: Boolean, canRefresh: Boolean, refreshFuel: () -> Unit) {
     val data = weather?.getOrNull()
     var time by remember { mutableStateOf(java.time.LocalTime.now(TRIP_ZONE)) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); time = java.time.LocalTime.now(TRIP_ZONE) } }
@@ -756,20 +778,38 @@ private fun airBandColor(band: AirBand): Color = when (band) {
     Gap(13)
     WeatherPair(weather, air)
     Gap(15)
-    Txt("Prakiraan Berikutnya · Tiap 3 Jam", 16, true)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Txt("Prakiraan per Jam", 16, true)
+        Txt("Geser ke kanan ›", 11, color = Muted)
+    }
     Gap(7)
-    val periods = data?.upcoming.orEmpty()
+    val periods = hourlyWeather?.getOrNull()?.takeIf { it.isNotEmpty() } ?: data?.upcoming.orEmpty()
     if (periods.isEmpty()) ReferenceCard(Modifier.fillMaxWidth()) {
-        Txt(if (weather == null) "Memuat prakiraan…" else "Prakiraan berikutnya belum tersedia.", 12, color = Muted, modifier = Modifier.padding(12.dp))
-    } else ReferenceCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            periods.take(3).forEach { period ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Txt(period.time.format(DateTimeFormatter.ofPattern("HH.mm")), 13, true)
-                    if (period.description.contains("hujan", true)) NavGlyph(13, Color(0xFF37759A))
-                    else Art(R.drawable.v3_weather, Modifier.size(24.dp))
-                    Txt("${period.temperature}°C", 17, true)
-                    Txt(period.description, 11, color = Muted)
+        Txt(if (weather == null && hourlyWeather == null) "Memuat prakiraan…" else "Prakiraan berikutnya belum tersedia.", 12, color = Muted, modifier = Modifier.padding(12.dp))
+    } else LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(periods) { period ->
+            Surface(
+                modifier = Modifier.width(88.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Line),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Txt(period.time.format(DateTimeFormatter.ofPattern("HH.mm")), 12, true)
+                    if (period.description.contains("hujan", true) || period.description.contains("gerimis", true)) {
+                        NavGlyph(13, Color(0xFF37759A))
+                    } else {
+                        Art(R.drawable.v3_weather, Modifier.size(22.dp))
+                    }
+                    Txt("${period.temperature}°C", 16, true)
+                    Txt(period.description, 10, color = Muted, max = 2)
                 }
             }
         }

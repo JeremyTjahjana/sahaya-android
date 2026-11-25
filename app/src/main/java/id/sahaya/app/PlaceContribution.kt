@@ -10,25 +10,37 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -40,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +66,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val SheetGreen = Color(0xFF28B463)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun PlaceContributionDialog(
     store: PlaceExtrasStore,
     place: BogorPlace?,
@@ -66,11 +82,12 @@ import kotlinx.coroutines.withContext
 ) {
     var lat by rememberSaveable(place?.id, simulated) { mutableDoubleStateOf(latitude) }
     var lon by rememberSaveable(place?.id, simulated) { mutableDoubleStateOf(longitude) }
+    var customPin by rememberSaveable(place?.id, simulated) { mutableStateOf(false) }
     val point = RestPoint(lat, lon)
     val isSample = simulated || place?.id?.startsWith("demo:") == true
     val unsupported = when {
         place != null && isSample && !place.id.startsWith("demo:") -> "Keluar dari simulasi untuk mengubah tempat asli."
-        place != null && !simulated && isSample -> "Buka simulasi untuk mengubah tempat contoh."
+        place != null && !simulated && isSample -> "Buka simulasi untuk mengubah tempat simulasi."
         else -> null
     }
     if (unsupported != null) {
@@ -88,7 +105,7 @@ import kotlinx.coroutines.withContext
     var min by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.price?.min?.toString().orEmpty()) }
     var max by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.price?.max?.toString().orEmpty()) }
     var review by rememberSaveable(place?.id, simulated) { mutableStateOf(local?.review.orEmpty().take(240)) }
-    var consent by remember(place?.id, simulated) { mutableStateOf(false) }
+    var consent by remember(place?.id, simulated) { mutableStateOf(community == null) }
     var facilityKeys by rememberSaveable(place?.id, simulated) {
         mutableStateOf(ArrayList(local?.facilities.orEmpty().map { it.key }))
     }
@@ -114,15 +131,14 @@ import kotlinx.coroutines.withContext
     val shownPhoto = replacement ?: oldPhoto.takeUnless { removePhoto }
     val isDraft = place == null || place.id.startsWith("local:") && local?.submitted != true
     val editingNew = place == null || (isDraft && local?.isNew == true)
-    val canSave = !busy && !showPriceError && (!editingNew || point.valid && consent)
+    val canSave = !busy && !showPriceError && (!editingNew || point.valid && (community == null || consent))
     val duplicate = if (editingNew && !isSample && point.valid && name.isNotBlank())
         nearby.firstOrNull { it.id != id && it.name.equals(name.trim(), ignoreCase = true) &&
             FloatArray(1).also { result -> Location.distanceBetween(lat, lon, it.latitude, it.longitude, result) }[0] <= 100 }
     else null
     val payload = RestPayload(name.trim(), type, point, facilities, price, review.trim())
     val persist: (Boolean) -> Unit = { send ->
-        val target = if (editingNew) BogorPlace(id, (if (isSample && place == null) "Contoh · " else "") +
-            name.trim().ifBlank { type.label }, type, lat, lon, null) else checkNotNull(place)
+        val target = if (editingNew) BogorPlace(id, name.trim().ifBlank { type.label }, type, lat, lon, null) else checkNotNull(place)
         val record = PlaceExtra(target, price, review.trim().ifBlank { null },
             isNew = place == null || local?.isNew == true, sample = isSample, facilities = facilities,
             submitted = local?.submitted == true)
@@ -138,7 +154,6 @@ import kotlinx.coroutines.withContext
                 store.save(record.copy(submitted = true), null, false)
                 message = "Usulan terkirim · menunggu verifikasi. Foto tetap di HP."
                 busy = false
-                // The persisted draft is also the local receipt for this proposal.
                 onDismiss()
             } else {
                 busy = false
@@ -147,7 +162,7 @@ import kotlinx.coroutines.withContext
         }
     }
     if (pickingPin) {
-        RestPinPicker(point.takeIf { it.valid }, { lat = it.lat; lon = it.lon; consent = false; pickingPin = false },
+        RestPinPicker(point.takeIf { it.valid }, { lat = it.lat; lon = it.lon; customPin = true; consent = community == null; pickingPin = false },
             { pickingPin = false })
         return
     }
@@ -158,78 +173,181 @@ import kotlinx.coroutines.withContext
             dismissButton = { TextButton(onClick = { confirmSend = false }) { Text("Kembali") } })
         return
     }
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (place == null) "Tambah tempat" else "Kontribusi tempat") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(when {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Txt(if (place == null) "Tambah tempat" else "Kontribusi tempat", 24, true)
+                Txt(when {
                     isSample -> "Tidak disimpan setelah aplikasi ditutup."
                     local?.submitted == true -> "Sudah diajukan · perubahan di sini hanya tersimpan di HP."
                     editingNew && community != null -> "Draf dan foto tetap di HP. Usulan baru publik setelah 5 konfirmasi driver pilot."
                     else -> "Hanya disimpan di perangkat ini."
-                })
-                if (editingNew) {
-                    OutlinedTextField(name, { name = it.take(80) }, label = { Text("Nama tempat") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Kategori")
-                    Column {
+                }, 13, color = Color(0xFF5D6B62))
+            }
+            if (editingNew) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt("Nama Tempat", 14, true)
+                    OutlinedTextField(
+                        name,
+                        { name = it.take(80) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt("Kategori", 14, true)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PlaceCategory.entries.forEach { option ->
-                            FilterChip(selected = option == type, onClick = { type = option }, label = { Text(option.label) })
+                            PlacePillChip(option.label, option == type, Modifier.weight(1f)) { type = option }
                         }
                     }
-                    if (!isSample) TextButton(enabled = !busy, onClick = { pickingPin = true }) {
-                        Text(if (point.valid) "Ubah titik di peta" else "Pilih titik di peta")
-                    }
-                    if (point.valid) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
-                        Text("Gunakan titik lokasi ini untuk tempat umum (bukan rumah atau alamat pelanggan).")
-                    }
-                    if (point.valid) Text(String.format(Locale.forLanguageTag("id-ID"), "Titik tempat: %.5f; %.5f", point.lat, point.lon),
-                        style = MaterialTheme.typography.bodySmall)
-                    if (duplicate != null) {
-                        Text("Tempat dengan nama sama sudah ada di dekat titik ini.")
-                        TextButton(enabled = !busy, onClick = { onExisting(duplicate) }) { Text("Tambahkan info fasilitas") }
-                    }
-                } else Text("${checkNotNull(place).name} · ${place.category.label}")
-                Text("Fasilitas")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RestFacility.entries.forEach { facility ->
-                        FilterChip(facility in facilities, onClick = {
-                            facilityKeys = ArrayList(if (facility in facilities) facilityKeys - facility.key else facilityKeys + facility.key)
-                        }, label = { Text(facility.label) }, enabled = !busy)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    NavGlyph(3, Color(0xFF1A2E22))
+                    Spacer(Modifier.width(8.dp))
+                    Txt(
+                        when {
+                            !point.valid -> "Lokasi belum dipilih"
+                            customPin -> String.format(Locale.forLanguageTag("id-ID"), "%.4f, %.4f", point.lat, point.lon)
+                            else -> "Lokasi Anda saat ini (otomatis)"
+                        },
+                        13,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!isSample) TextButton(
+                        enabled = !busy,
+                        onClick = { pickingPin = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        Txt(if (point.valid) "Ubah titik di peta" else "Pilih titik di peta", 13, true, SheetGreen)
                     }
                 }
-                OutlinedTextField(min, { min = it.take(19) }, label = { Text("Harga minimum (Rp)") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = showPriceError, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(max, { max = it.take(19) }, label = { Text("Harga maksimum (Rp)") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = showPriceError, modifier = Modifier.fillMaxWidth())
-                Text(if (showPriceError) "Isi kedua harga, dengan maksimum tidak lebih kecil dari minimum."
-                    else "Masukkan 0 untuk gratis.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(review, { review = it.take(240) }, label = { Text("Ulasan singkat") },
-                    minLines = 2, maxLines = 3, modifier = Modifier.fillMaxWidth())
-                shownPhoto?.let { PlacePhoto(it, "Pratinjau foto tempat") }
+                if (point.valid && community != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
+                    Txt("Gunakan titik lokasi ini untuk tempat umum (bukan rumah atau alamat pelanggan).", 12)
+                }
+                if (duplicate != null) {
+                    Txt("Tempat dengan nama sama sudah ada di dekat titik ini.", 12, color = Color(0xFF9A2D22))
+                    TextButton(enabled = !busy, onClick = { onExisting(duplicate) }) { Txt("Tambahkan info fasilitas", 13, true, SheetGreen) }
+                }
+            } else {
+                Txt("${checkNotNull(place).name} · ${place.category.label}", 15, true)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Fasilitas", 14, true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RestFacility.entries.forEach { facility ->
+                        PlacePillChip(facility.label, facility in facilities, Modifier.weight(1f), enabled = !busy) {
+                            facilityKeys = ArrayList(if (facility in facilities) facilityKeys - facility.key else facilityKeys + facility.key)
+                        }
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Txt("Estimasi Harga", 14, true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        min,
+                        { min = it.take(19) },
+                        placeholder = { Txt("Harga minimum (Rp)", 12, color = Color(0xFF7B8780)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = showPriceError,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        max,
+                        { max = it.take(19) },
+                        placeholder = { Txt("Harga maksimum (Rp)", 12, color = Color(0xFF7B8780)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = showPriceError,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (showPriceError) {
+                    Txt("Isi kedua harga, dengan maksimum tidak lebih kecil dari minimum.", 11, color = Color(0xFF9A2D22))
+                }
+            }
+            OutlinedTextField(
+                review,
+                { review = it.take(240) },
+                label = { Txt("Ulasan singkat", 12, color = Color(0xFF5D6B62)) },
+                minLines = 2,
+                maxLines = 3,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            shownPhoto?.let { PlacePhoto(it, "Pratinjau foto tempat") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !busy, onClick = {
                     try { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                     catch (_: android.content.ActivityNotFoundException) { message = "Pemilih foto belum tersedia." }
-                }) { Text(if (shownPhoto == null) "Pilih foto" else "Ganti foto") }
+                }) { Txt(if (shownPhoto == null) "Pilih foto" else "Ganti foto", 13, true, SheetGreen) }
                 if (shownPhoto != null) TextButton(enabled = !busy,
-                    onClick = { replacement = null; removePhoto = true }) { Text("Hapus foto") }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    onClick = { replacement = null; removePhoto = true }) { Txt("Hapus foto", 13, true, Color(0xFF9A2D22)) }
             }
-        },
-        confirmButton = {
-            if (editingNew && !isSample && community != null) TextButton(enabled = canSave && payload.valid && duplicate == null,
-                onClick = { confirmSend = true }) { Text(if (busy) "Memproses…" else "Ajukan tempat") }
-            else TextButton(enabled = canSave, onClick = { persist(false) }) { Text(if (editingNew) "Simpan draf" else "Simpan info") }
-        },
-        dismissButton = { Row {
-            TextButton(enabled = !busy, onClick = onDismiss) { Text("Batal") }
-            if (editingNew && !isSample && community != null) TextButton(enabled = canSave, onClick = { persist(false) }) { Text("Simpan draf") }
-        } },
-    )
+            message?.let { Txt(it, 12, color = Color(0xFF9A2D22)) }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    TextButton(enabled = !busy, onClick = onDismiss) {
+                        Txt("Batal", 15, true, SheetGreen)
+                    }
+                }
+                if (editingNew && !isSample && community != null) {
+                    Button(
+                        enabled = canSave && payload.valid && duplicate == null,
+                        onClick = { confirmSend = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = SheetGreen, contentColor = Color.White),
+                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+                    ) { Txt(if (busy) "Memproses…" else "Ajukan tempat", 15, true, Color.White) }
+                } else {
+                    Button(
+                        enabled = canSave,
+                        onClick = { persist(false) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = SheetGreen, contentColor = Color.White),
+                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+                    ) { Txt(if (editingNew) "Simpan Draf" else "Simpan Info", 15, true, Color.White) }
+                }
+            }
+            if (editingNew && !isSample && community != null) {
+                TextButton(enabled = canSave, onClick = { persist(false) }, modifier = Modifier.align(Alignment.End)) {
+                    Txt("Simpan Draf Lokal", 13, true, SheetGreen)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacePillChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.heightIn(min = 40.dp).clickable(enabled = enabled, onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) SheetGreen else Color.White,
+        border = if (selected) null else BorderStroke(1.dp, Color(0xFF9EA6A1)),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Txt(label, 13, selected, if (selected) Color.White else Color(0xFF1A2E22), max = 1)
+        }
+    }
 }
 
 @Composable internal fun PlaceDetailsDialog(

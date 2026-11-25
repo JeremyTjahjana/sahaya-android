@@ -98,10 +98,10 @@ private fun IntroStep(step: Int, p: ProfileDraft, put: (ProfileDraft) -> Unit, b
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(p.start, { put(p.copy(start = it.take(5))) }, Modifier.weight(1f), label = { Txt("Mulai (JJ:MM)", 12) }, singleLine = true)
-                        OutlinedTextField(p.end, { put(p.copy(end = it.take(5))) }, Modifier.weight(1f), label = { Txt("Selesai (JJ:MM)", 12) }, singleLine = true)
+                        TimePickerField("Mulai", p.start, { put(p.copy(start = it)) }, Modifier.weight(1f), separator = ':')
+                        TimePickerField("Selesai", p.end, { put(p.copy(end = it)) }, Modifier.weight(1f), separator = ':')
                     }
-                    if (!emptySchedule && !p.canAdvance(6)) Txt("Pilih hari dan jam yang berbeda dalam format JJ:MM.", 12)
+                    if (!emptySchedule && !p.canAdvance(6)) Txt("Pilih hari dan jam mulai serta selesai yang berbeda.", 12)
                 }
             }
             Gap(8)

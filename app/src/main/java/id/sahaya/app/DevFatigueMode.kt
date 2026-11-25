@@ -1,6 +1,15 @@
 package id.sahaya.app
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,8 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -138,10 +149,34 @@ internal object DevFatigueState {
 @Composable
 internal fun DevFatigueScreen(close: () -> Unit) {
     BackHandler { close() }
+    val context = LocalContext.current
     val today = remember { LocalDate.now(FATIGUE_WIB) }
     LaunchedEffect(today) { DevFatigueState.open(today) }
     val draft = DevFatigueState.draft
     val calculation = remember(today, draft) { devFatigueCalculate(today, draft) }
+    var notifFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingNotif by remember { mutableStateOf<Triple<Int, String, String>?>(null) }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val pending = pendingNotif
+        pendingNotif = null
+        if (granted && pending != null) {
+            notifFeedback = if (postDevTestNotification(context, pending.first, pending.second, pending.third))
+                "Notifikasi \"${pending.second}\" dikirim." else "Izin notifikasi belum aktif di pengaturan Android."
+        } else if (!granted) {
+            notifFeedback = "Izin notifikasi ditolak. Aktifkan di Pengaturan Android."
+        }
+    }
+    fun sendTestNotification(id: Int, title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotif = Triple(id, title, body)
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        notifFeedback = if (postDevTestNotification(context, id, title, body))
+            "Notifikasi \"$title\" dikirim." else "Aktifkan notifikasi SAHAYA di Pengaturan Android."
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -181,27 +216,25 @@ internal fun DevFatigueScreen(close: () -> Unit) {
         DevCard("Parameter Tidur & Terjaga") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Txt("Jam Mulai Tidur", 13, color = Color(0xFF4F6255))
-                    Gap(4)
-                    OutlinedTextField(
-                        draft.sleepText,
-                        { DevFatigueState.draft = draft.copy(sleepText = it.take(5)) },
-                        Modifier.fillMaxWidth().testTag("dev-sleep"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                    TimePickerField(
+                        label = "Jam Mulai Tidur",
+                        value = draft.sleepText,
+                        onSelect = { DevFatigueState.draft = draft.copy(sleepText = it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        separator = '.',
+                        tag = "dev-sleep",
                         isError = DevField.SLEEP in calculation.errors,
                     )
                     calculation.errors[DevField.SLEEP]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
                 }
                 Column(Modifier.weight(1f)) {
-                    Txt("Jam Bangun", 13, color = Color(0xFF4F6255))
-                    Gap(4)
-                    OutlinedTextField(
-                        draft.wakeText,
-                        { DevFatigueState.draft = draft.copy(wakeText = it.take(5)) },
-                        Modifier.fillMaxWidth().testTag("dev-wake"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                    TimePickerField(
+                        label = "Jam Bangun",
+                        value = draft.wakeText,
+                        onSelect = { DevFatigueState.draft = draft.copy(wakeText = it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        separator = '.',
+                        tag = "dev-wake",
                         isError = DevField.WAKE in calculation.errors,
                     )
                     calculation.errors[DevField.WAKE]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
@@ -244,6 +277,43 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                     modifier = Modifier.testTag("dev-night-peak"),
                 )
             }
+        }
+        DevCard("Tes Notifikasi") {
+            Txt("Kirim notifikasi langsung ke panel notifikasi HP untuk uji coba.", 12, color = Color(0xFF4F6255))
+            OutlinedButton(
+                onClick = {
+                    sendTestNotification(
+                        9101,
+                        "Cuaca akan panas · Bawa minum",
+                        "Suhu diperkirakan terik. Siapkan air minum yang cukup saat berkendara.",
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-heat"),
+            ) { Txt("Tes Pengingat Panas (Bawa Minum)", 13, true, OnboardingGreen) }
+            OutlinedButton(
+                onClick = {
+                    sendTestNotification(
+                        9102,
+                        "Prakiraan hujan · Siapkan jas hujan",
+                        "Hujan diperkirakan turun sebentar lagi. Siapkan jas hujan sebelum jalan.",
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-rain"),
+            ) { Txt("Tes Pengingat Hujan (Jas Hujan)", 13, true, OnboardingGreen) }
+            OutlinedButton(
+                onClick = {
+                    sendTestNotification(
+                        9103,
+                        "Sudah 3 jam berkendara nonstop",
+                        "Luangkan 15–20 menit untuk istirahat dan minum agar fokus tetap terjaga.",
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-rest"),
+            ) { Txt("Tes Notifikasi Istirahat 3 Jam Nonstop", 13, true, OnboardingGreen) }
+            notifFeedback?.let { Txt(it, 12, color = OnboardingGreen) }
         }
         Button(
             onClick = { if (DevFatigueState.apply(today)) close() },
@@ -288,4 +358,27 @@ private fun DevDurationRow(
         Txt("menit", 12)
     }
     if (error != null) Txt(error, 11, color = Color(0xFF9A2D22))
+}
+
+private const val DEV_NOTIF_CHANNEL = "driver_check_ins"
+
+private fun postDevTestNotification(context: Context, id: Int, title: String, body: String): Boolean {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+    if (!manager.areNotificationsEnabled()) return false
+    manager.createNotificationChannel(
+        NotificationChannel(DEV_NOTIF_CHANNEL, "Pengingat Pengemudi", NotificationManager.IMPORTANCE_DEFAULT)
+    )
+    return try {
+        val notification = Notification.Builder(context, DEV_NOTIF_CHANNEL)
+            .setSmallIcon(R.drawable.sahaya_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(id, notification)
+        true
+    } catch (_: SecurityException) {
+        false
+    }
 }

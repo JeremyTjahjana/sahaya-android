@@ -16,8 +16,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -26,10 +28,20 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private val FatigueGreen = Color(0xFF22B55E)
+private val FatigueYellow = Color(0xFFF5B723)
 private val FatigueOrange = Color(0xFFF58B23)
+private val FatigueRed = Color(0xFFE53935)
 private val FatigueGreenCta = Color(0xFF22B55E)
 private val FatigueBorder = Color(0xFFD7E4D9)
 private val FatigueMuted = Color(0xFF4F6255)
+
+internal fun fatigueScoreColor(score: Int?): Color {
+    if (score == null) return FatigueMuted
+    val t = (score / 100f).coerceIn(0f, 1f)
+    return if (t <= 0.5f) lerp(FatigueGreen, FatigueYellow, t * 2f)
+    else lerp(FatigueYellow, FatigueRed, (t - 0.5f) * 2f)
+}
 
 internal fun fatigueTime(at: Instant): String = DateTimeFormatter.ofPattern("dd MMM uuuu · HH:mm 'WIB'", Locale.forLanguageTag("id-ID"))
     .withZone(FATIGUE_WIB).format(at)
@@ -44,11 +56,22 @@ internal fun rideDuration(minutes: Double?): String {
     Canvas(modifier.fillMaxWidth().height(9.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(score.toFloat(), 0f..100f) }) {
         val gap = 3.dp.toPx()
         val segment = (size.width - 8 * gap) / 9
+        val gradient = Brush.horizontalGradient(listOf(FatigueGreen, FatigueYellow, FatigueRed), startX = 0f, endX = size.width)
         repeat(9) { i ->
             val left = i * (segment + gap)
             drawRoundRect(Color(0xFFE2E4E6), Offset(left, 0f), Size(segment, size.height), CornerRadius(2.5.dp.toPx()))
             val fraction = (score / 100f * 9 - i).coerceIn(0f, 1f)
-            if (fraction > 0) drawRoundRect(FatigueOrange, Offset(left, 0f), Size(segment * fraction, size.height), CornerRadius(2.5.dp.toPx()))
+            if (fraction > 0) drawRoundRect(gradient, Offset(left, 0f), Size(segment * fraction, size.height), CornerRadius(2.5.dp.toPx()))
+        }
+    }
+}
+@Composable internal fun FatigueGradientBar(score: Int, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(11.dp).clip(CircleShape)) {
+        drawRect(Color(0xFFE5E7E9))
+        val fillWidth = size.width * (score / 100f).coerceIn(0f, 1f)
+        if (fillWidth > 0f) {
+            val gradient = Brush.horizontalGradient(listOf(FatigueGreen, FatigueYellow, FatigueRed), startX = 0f, endX = size.width)
+            drawRoundRect(gradient, Offset.Zero, Size(fillWidth, size.height), CornerRadius(size.height / 2f))
         }
     }
 }
@@ -73,18 +96,14 @@ internal fun rideDuration(minutes: Double?): String {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun FatigueDetailSheet(result: FatigueResult, breaks: List<FatigueBreak> = emptyList(),
-    close: () -> Unit, summary: () -> Unit, example: Boolean = false, extra: @Composable () -> Unit = {}) {
+    close: () -> Unit, summary: () -> Unit, example: Boolean = false, onHowCalculated: (() -> Unit)? = null, extra: @Composable () -> Unit = {}) {
     ModalBottomSheet(onDismissRequest = close, containerColor = Color.White, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp).padding(bottom=26.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Skor lelah sekarang", 22, true, modifier=Modifier.weight(1f))
-                Txt(result.parts.score?.let { "$it/100" } ?: "—", 25, true, FatigueOrange)
+                Txt(result.parts.score?.let { "$it/100" } ?: "—", 25, true, fatigueScoreColor(result.parts.score))
             }
-            if (result.parts.score != null) LinearProgressIndicator(
-                progress = { result.parts.score!! / 100f },
-                modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
-                color = FatigueOrange, trackColor = Color(0xFFE5E7E9), strokeCap = StrokeCap.Round
-            )
+            result.parts.score?.let { FatigueGradientBar(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Dihitung ${fatigueTime(result.at)}", 12, color = FatigueMuted)
             }
@@ -102,7 +121,9 @@ internal fun rideDuration(minutes: Double?): String {
             }
             extra()
             var expanded by remember { mutableStateOf(false) }
-            TextButton(onClick = { expanded = !expanded }, modifier=Modifier.align(Alignment.CenterHorizontally)) { Txt("Cara skor dihitung", 14, true, OnboardingGreen) }
+            TextButton(onClick = { if (onHowCalculated != null) onHowCalculated() else expanded = !expanded }, modifier=Modifier.align(Alignment.CenterHorizontally)) {
+                Txt("Cara skor dihitung", 14, true, OnboardingGreen)
+            }
             if (expanded) {
                 Surface(color = OnboardingFog, shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -167,63 +188,7 @@ internal fun rideDuration(minutes: Double?): String {
                 Art(R.drawable.v3_helmet, Modifier.size(28.dp))
             }
         }
-        SummaryPlate("Cerita singkat${if (date==today) " hari ini" else ""}") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val story = when {
-                        shownRide != null && selected?.hotMinutes != null && selected.hotMinutes > 0 ->
-                            "Kamu berkendara ${rideDuration(shownRide)}. Sebanyak ${rideDuration(selected.hotMinutes)} bertepatan dengan prakiraan panas."
-                        shownRide != null ->
-                            "Berkendara tercatat: ${rideDuration(shownRide)}."
-                        else -> "Belum ada catatan berkendara hari ini."
-                    }
-                    Txt(story, 15, true)
-                    selected?.parts?.score?.let { score ->
-                        val statusText = when {
-                            score >= 65 -> "Kelelahan tinggi ($score/100)"
-                            score >= 35 -> "Kelelahan sedang ($score/100)"
-                            else -> "Kelelahan ringan ($score/100)"
-                        }
-                        Txt("Skor lelah: $statusText", 13, color = FatigueMuted)
-                    }
-                    if (selected?.rideMinutes == null && recordedMinutes != null) {
-                        Txt("Tercatat sebagian · ${rideDuration(recordedMinutes)} bergerak", 12, color = FatigueMuted)
-                    }
-                }
-                Art(R.drawable.v3_helmet, Modifier.size(56.dp))
-            }
-            if (restMinutes > 0) {
-                Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
-                    Txt("Rehat terkonfirmasi: $restMinutes mnt", 14, true, Color(0xFF1A2E22), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
-                }
-            }
-            Txt("Berhenti biasa tidak dihitung rehat", 12, color = FatigueMuted)
-        }
-        if (points.isNotEmpty()) SummaryPlate("Perubahan yang penting") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
-                points.forEachIndexed { index, (at, score) ->
-                    val dotColor = when {
-                        score >= 55 -> FatigueOrange
-                        index > 0 && score < points[index - 1].second -> FatigueGreenCta
-                        else -> Color(0xFF9EA6A1)
-                    }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
-                            if (points.size > 1) {
-                                Canvas(Modifier.fillMaxWidth().height(3.dp)) {
-                                    val mid = size.width / 2f
-                                    if (index > 0) drawLine(Color(0xFFC5CEC8), Offset(0f, size.height / 2f), Offset(mid, size.height / 2f), strokeWidth = 2.5.dp.toPx())
-                                    if (index < points.lastIndex) drawLine(Color(0xFFC5CEC8), Offset(mid, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 2.5.dp.toPx())
-                                }
-                            }
-                            Box(Modifier.size(18.dp).background(dotColor, CircleShape))
-                        }
-                        Txt("${DateTimeFormatter.ofPattern("HH.mm").withZone(FATIGUE_WIB).format(at)} · $score/100", 12, true)
-                    }
-                }
-            }
-        }
-        if (date==today) SummaryPlate("Rekomendasi tidur malam ini") {
+        if (date==today) SummaryPlate("Rekomendasi tidur & istirahat") {
             var wakeMenu by remember { mutableStateOf(false) }
             var wakeOption by remember { mutableStateOf(java.time.LocalTime.of(5, 30)) }
             val rec = remember(selected?.parts?.score, wakeOption) {
@@ -263,5 +228,118 @@ internal fun rideDuration(minutes: Double?): String {
                 }
             }
         }
+        SummaryPlate("Cerita singkat${if (date==today) " hari ini" else ""}") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val story = when {
+                        shownRide != null && selected?.hotMinutes != null && selected.hotMinutes > 0 ->
+                            "Kamu berkendara ${rideDuration(shownRide)}. Sebanyak ${rideDuration(selected.hotMinutes)} bertepatan dengan prakiraan panas."
+                        shownRide != null ->
+                            "Berkendara tercatat: ${rideDuration(shownRide)}."
+                        else -> "Belum ada catatan berkendara hari ini."
+                    }
+                    Txt(story, 15, true)
+                    selected?.parts?.score?.let { score ->
+                        val statusText = when {
+                            score >= 65 -> "Kelelahan tinggi ($score/100)"
+                            score >= 35 -> "Kelelahan sedang ($score/100)"
+                            else -> "Kelelahan ringan ($score/100)"
+                        }
+                        Txt("Skor lelah: $statusText", 13, true, fatigueScoreColor(score))
+                    }
+                    if (selected?.rideMinutes == null && recordedMinutes != null) {
+                        Txt("Tercatat sebagian · ${rideDuration(recordedMinutes)} bergerak", 12, color = FatigueMuted)
+                    }
+                }
+                Art(R.drawable.v3_helmet, Modifier.size(56.dp))
+            }
+            if (restMinutes > 0) {
+                Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
+                    Txt("Rehat terkonfirmasi: $restMinutes mnt", 14, true, Color(0xFF1A2E22), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
+                }
+            }
+            Txt("Berhenti biasa tidak dihitung rehat", 12, color = FatigueMuted)
+        }
+        if (points.isNotEmpty()) SummaryPlate("Perubahan yang penting") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+                points.forEachIndexed { index, (at, score) ->
+                    val dotColor = fatigueScoreColor(score)
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+                            if (points.size > 1) {
+                                Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                                    val mid = size.width / 2f
+                                    if (index > 0) drawLine(Color(0xFFC5CEC8), Offset(0f, size.height / 2f), Offset(mid, size.height / 2f), strokeWidth = 2.5.dp.toPx())
+                                    if (index < points.lastIndex) drawLine(Color(0xFFC5CEC8), Offset(mid, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 2.5.dp.toPx())
+                                }
+                            }
+                            Box(Modifier.size(18.dp).background(dotColor, CircleShape))
+                        }
+                        Txt("${DateTimeFormatter.ofPattern("HH.mm").withZone(FATIGUE_WIB).format(at)} · $score/100", 12, true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FatigueHowCalculatedScreen(result: FatigueResult?, back: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back, modifier = Modifier.size(44.dp)) { NavGlyph(22, Color(0xFF1A2E22)) }
+            Column(Modifier.weight(1f)) {
+                Txt("Cara Skor Dihitung", 23, true)
+                Txt("Panduan metrik kelelahan 0–100", 12, color = FatigueMuted)
+            }
+            Box(Modifier.size(42.dp).background(OnboardingMint, CircleShape), contentAlignment = Alignment.Center) {
+                NavGlyph(18, OnboardingGreen)
+            }
+        }
+        SummaryPlate("Skala Kelelahan (0–100)") {
+            FatigueGradientBar(result?.parts?.score ?: 100)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt("0 · Bugar", 11, true, FatigueGreen)
+                Txt("50 · Sedang", 11, true, FatigueOrange)
+                Txt("100 · Lelah", 11, true, FatigueRed)
+            }
+            result?.parts?.score?.let { score ->
+                Surface(color = OnboardingFog, shape = RoundedCornerShape(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Txt("Skor saat ini", 13, true)
+                        Txt("$score / 100", 18, true, fatigueScoreColor(score))
+                    }
+                }
+            }
+        }
+        SummaryPlate("5 Faktor Penilaian") {
+            val p = result?.parts
+            val factors = listOf(
+                Triple("Durasi Tidur (Maks 30)", "Kurang dari 7 jam tidur dalam 24 jam terakhir menambah poin kelelahan.", p?.sleep),
+                Triple("Lama Terjaga (Maks 25)", "Terjaga lebih dari 12 jam berturut-turut meningkatkan beban kantuk.", p?.awake),
+                Triple("Beban Berkendara (Maks 20)", "Akumulasi jam narik dan beban perjalanan terbaru. Rehat terkonfirmasi menurunkan beban pendek.", if (p?.rideLong != null && p.rideShort != null) p.rideLong + p.rideShort else null),
+                Triple("Jam Rawan WIB (Maks 15)", "Berkendara pada pukul 00.00–06.00 atau 14.00–16.00 memiliki risiko kantuk biologis lebih tinggi.", p?.clock),
+                Triple("Paparan Panas (Maks 10)", "Berkendara saat indeks panas tinggi mempercepat penurunan stamina.", p?.heat),
+            )
+            factors.forEachIndexed { idx, (title, desc, pts) ->
+                if (idx > 0) HorizontalDivider(color = Color(0xFFE6ECE8))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Txt(title, 14, true)
+                        Txt(desc, 12, color = FatigueMuted)
+                    }
+                    if (pts != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(color = OnboardingMint, shape = CircleShape) {
+                            Txt("+${fatigueNumber(pts)}", 12, true, OnboardingGreen, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+            }
+        }
+        Txt("Skor ini adalah panduan pendamping kerja berdasarkan data 24 jam terakhir, bukan diagnosis medis.", 12, color = FatigueMuted)
     }
 }

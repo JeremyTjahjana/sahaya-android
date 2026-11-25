@@ -21,12 +21,12 @@ internal fun Context.isLocationEnabled(): Boolean = getSystemService(LocationMan
 internal fun Context.hasActivityPermission()=Build.VERSION.SDK_INT<29 || ContextCompat.checkSelfPermission(this,Manifest.permission.ACTIVITY_RECOGNITION)==PackageManager.PERMISSION_GRANTED
 internal fun Context.hasBackgroundLocation()=Build.VERSION.SDK_INT<29 || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED
 internal fun Context.hasGms()=GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)==ConnectionResult.SUCCESS
-internal fun SharedPreferences.trackingAllowed() = recordingSelected(getBoolean(TRACKING_ENABLED,false), getBoolean(TRACKING_PAUSED,false))
+internal fun SharedPreferences.trackingAllowed() = recordingSelected(getBoolean(TRACKING_ENABLED,true), getBoolean(TRACKING_PAUSED,false))
 internal fun SharedPreferences.shiftAt(at: Instant) = runCatching { profile().workSchedule().windowAt(at) }.getOrNull()
 
 internal fun trackingFacts(context: Context, origin: StartOrigin, age: Long? = null): StartFacts {
     val prefs=context.getSharedPreferences("work",Context.MODE_PRIVATE)
-    return StartFacts(origin, prefs.getBoolean(TRACKING_ENABLED,false) && prefs.getBoolean("onboarded_v3", false),
+    return StartFacts(origin, prefs.getBoolean(TRACKING_ENABLED,true) && prefs.getBoolean("onboarded_v3", false),
         prefs.getBoolean(TRACKING_PAUSED,false), (HomeLocationStore.read(context)?.gated == true || prefs.shiftAt(Instant.now())!=null),
         DriveTracking.status.value in listOf(TrackingStatus.Ready,TrackingStatus.Waiting),
         MainActivity.visible,context.hasGms(),context.hasPreciseLocation(),context.isLocationEnabled(),context.trackingCanNotify(),

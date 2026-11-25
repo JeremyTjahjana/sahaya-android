@@ -35,13 +35,14 @@ internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
         super.onViewCreated(view, savedInstanceState)
         if (!consented()) { dismissAllowingStateLoss(); return }
         val status = view.findViewById<android.widget.TextView>(R.id.sahaya_google_detail_status)
-        view.findViewById<android.widget.Button>(R.id.sahaya_google_close).setOnClickListener { dismiss() }
+        view.findViewById<View>(R.id.sahaya_google_close).setOnClickListener { dismiss() }
+        view.findViewById<View>(R.id.sahaya_google_close_bottom)?.setOnClickListener { dismiss() }
         if (!BuildConfig.PLACES_ENABLED || !requireContext().googleMapsReady() || newPlacesClient(requireContext())==null) {
             status.text="Detail Google belum diaktifkan. Tutup untuk kembali ke daftar."
             return
         }
         val id = requireArguments().getString(ARG) ?: return dismiss()
-        view.findViewById<android.widget.Button>(R.id.sahaya_google_external).setOnClickListener {
+        view.findViewById<View>(R.id.sahaya_google_external).setOnClickListener {
             val uri=android.net.Uri.parse("https://www.google.com/maps/search/").buildUpon()
                 .appendQueryParameter("api","1").appendQueryParameter("query","Tempat").appendQueryParameter("query_place_id",id).build()
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,uri)) } catch (_: android.content.ActivityNotFoundException) { }
@@ -64,7 +65,8 @@ internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
     override fun onStart() {
         super.onStart()
         dialog?.window?.apply {
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * .78f).toInt())
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * .84f).toInt())
             setGravity(Gravity.BOTTOM)
         }
     }

@@ -21,7 +21,9 @@ internal class RequestFence {
     }
 }
 
-internal enum class PlaceCall(val limit: Int) { Nearby(4), Detail(6) }
+internal const val PROVIDER_HOURLY_LIMIT = 250
+
+internal enum class PlaceCall(val limit: Int) { Nearby(20), Detail(30) }
 internal fun nextProviderCount(oldDay: java.time.LocalDate?, stored: Int, day: java.time.LocalDate, kind: PlaceCall): Int? {
     if (stored < 0 || (oldDay != null && day < oldDay)) return null
     val used = if (oldDay == day) stored else 0
@@ -35,5 +37,5 @@ internal enum class ProviderApi { Places, Air }
 internal fun nextProviderAttempts(stored: List<Long>, now: Long): List<Long>? {
     if (stored.any { it > now }) return null
     val recent = stored.filter { it > now - 3_600_000L }
-    return if (recent.size < 50) recent + now else null
+    return if (recent.size < PROVIDER_HOURLY_LIMIT) recent + now else null
 }

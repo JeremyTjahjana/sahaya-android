@@ -209,7 +209,6 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
             Column(Modifier.weight(1f)) {
                 Txt(if (date == today) "Lihat Ringkasan Hari Ini" else "Lihat Ringkasan · ${date.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("id-ID")))}", 16, true)
                 Txt(score?.let { "Lelah $it/100" } ?: "Data belum lengkap", 14, color = Color(0xFF4F6255))
-                if (example) Txt("Contoh", 11, color = Color(0xFF4F6255))
             }
             NavGlyph(14, Color(0xFF617166))
         }

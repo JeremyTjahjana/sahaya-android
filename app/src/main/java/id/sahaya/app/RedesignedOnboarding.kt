@@ -81,7 +81,7 @@ private fun IntroStep(step: Int, p: ProfileDraft, put: (ProfileDraft) -> Unit, b
                 1 -> {
                     Txt("Nama dan usia", 25, true)
                     OutlinedTextField(p.name, { put(p.copy(name = it.take(24))) }, Modifier.fillMaxWidth(), label = { Txt("Nama panggilan") }, singleLine = true)
-                    Txt("Kelompok usia (opsional)", 14, true)
+                    Txt("Kelompok usia", 14, true)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("18–24 tahun", "25–35 tahun", "36 tahun ke atas").forEachIndexed { index, label ->
                             FilterChip(p.age == index, { put(p.copy(age = if (p.age == index) -1 else index)) }, { Txt(label, 12) }, modifier = Modifier.heightIn(min = 48.dp))
@@ -90,7 +90,7 @@ private fun IntroStep(step: Int, p: ProfileDraft, put: (ProfileDraft) -> Unit, b
                 }
                 2 -> {
                     Txt("Kapan biasanya narik?", 25, true)
-                    Txt("Opsional. Jadwal ini hanya untuk pengingat.")
+                    Txt("Jadwal ini hanya untuk pengingat.")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         dayLabels.forEachIndexed { index, label ->
                             val bit = 1 shl index

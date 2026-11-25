@@ -39,7 +39,6 @@ class FatigueFlowTest {
             if (opened.value) FatigueDetailSheet(result, example = true,
                 close = { opened.value = false }, summary = {})
         } }
-        ui.onNodeWithText("Contoh", useUnmergedTree = true).assertIsDisplayed()
         ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
             ProgressBarRangeInfo(46f, 0f..100f)), useUnmergedTree = true).assertExists()
         ui.onNodeWithTag("fatigue-badge").performClick()
@@ -69,17 +68,16 @@ class FatigueFlowTest {
             FatigueDailyScreen(selected, result, recordedMinutes = 360.0, snapshots = snapshots,
                 dayRideMinutes = 30.0, back = {})
         } }
-        ui.onNodeWithText("Berkendara tercatat: 30 mnt").assertIsDisplayed()
+        ui.onNodeWithText("Berkendara tercatat: 30 menit.").assertIsDisplayed()
         ui.onNodeWithText("16.15 · 31/100").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("18.00 · 46/100").assertDoesNotExist()
-        ui.onNodeWithText("Rencana tidur malam ini").assertDoesNotExist()
+        ui.onNodeWithText("Rekomendasi tidur malam ini").assertDoesNotExist()
     }
 
-    @Test fun sleepPlanStartsCollapsedAndNoEmptyTimelineIsDrawn() {
+    @Test fun sleepRecommendationDisplaysForTodayAndNoEmptyTimelineIsDrawn() {
         ui.setContent { MaterialTheme { FatigueDailyScreen(LocalDate.now(FATIGUE_WIB), null) {} } }
         ui.onNodeWithText("Perubahan yang penting").assertDoesNotExist()
-        ui.onNodeWithText("Jam bangun besok (HH:mm)").assertDoesNotExist()
-        ui.onNodeWithText("Atur jam bangun besok").performScrollTo().performClick()
-        ui.onNodeWithText("Jam bangun besok (HH:mm)").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Rekomendasi tidur malam ini").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Sisihkan waktu 22.00–05.30").performScrollTo().assertIsDisplayed()
     }
 }

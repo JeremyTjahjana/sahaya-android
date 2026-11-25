@@ -126,7 +126,7 @@ internal interface HomeAddressLookup {
                 OutlinedTextField(label, { label = it.take(200) }, Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     leadingIcon = { NavGlyph(3, Color(0xFF4F6255)) },
-                    label = { Txt("Alamat rumah (opsional)") })
+                    label = { Txt("Alamat rumah") })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Switch(enabled && confirmed, { enabled = it }, enabled = confirmed,
                         modifier = Modifier.testTag("home-exit-toggle").semantics { contentDescription = "Deteksi Keluar Rumah" })

@@ -356,9 +356,11 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     var today by remember { mutableStateOf(java.time.LocalDate.now(FATIGUE_WIB)) }
     LaunchedEffect(Unit) { while (true) { today = java.time.LocalDate.now(FATIGUE_WIB); delay(15_000) } }
     val qa = fatigueQaResult(today)
-    val sample = if (!BuildConfig.FATIGUE_QA) firstDayExample(prefs, today, liveFatigue.result) else null
-    val projected = qa ?: sample
-    val fatigue = if (projected != null) liveFatigue.copy(result=projected, breaks=emptyList(), candidate=null, snapshots=emptyList()) else liveFatigue
+    val devProjected = DevFatigueState.projectedFor(today)
+    val sample = if (!BuildConfig.FATIGUE_QA && devProjected == null) firstDayExample(prefs, today, liveFatigue.result) else null
+    val projected = devProjected ?: qa ?: sample
+    val devBreaks = if (devProjected != null) DevFatigueState.breaksFor(today) else emptyList()
+    val fatigue = if (projected != null) liveFatigue.copy(result=projected, breaks=devBreaks, candidate=null, snapshots=emptyList()) else liveFatigue
     val summaryDay = fatigueDate ?: today
     val summaryStart = summaryDay.atStartOfDay(FATIGUE_WIB).toInstant().toEpochMilli()
     val summaryEnd = summaryDay.plusDays(1).atStartOfDay(FATIGUE_WIB).toInstant().toEpochMilli()
@@ -478,7 +480,9 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             FatigueDailyScreen(fatigueDate!!, fatigue.result, recordedMinutes = fatigue.recordedMinutes,
                 snapshots = if (projected != null && summaryDay == today) emptyList() else savedSummary,
                 readings = emptyList(),
-                dayRideMinutes = recordedRideMillis(summaryIntervals, summaryStart, summaryEnd)?.div(60_000.0), example = sample != null && summaryDay == today) { fatigueDate = null }
+                dayRideMinutes = if (devProjected != null && summaryDay == today) devProjected.rideMinutes else recordedRideMillis(summaryIntervals, summaryStart, summaryEnd)?.div(60_000.0),
+                breaks = fatigue.breaks,
+                example = false) { fatigueDate = null }
         } else key(tab) {
             if (tab == 0 || tab == 1) DataRefresh(pulling, refreshAll, Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -526,7 +530,11 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().background(Color.White), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { j, label ->
-                Column(Modifier.weight(1f).heightIn(min = 55.dp).selectable(tab == j, role = Role.Tab, onClick = { navigate(j) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column(Modifier.weight(1f).heightIn(min = 55.dp).selectable(tab == j && fatigueDate == null, role = Role.Tab, onClick = {
+                    fatigueDate = null
+                    fatiguePanel = false
+                    navigate(j)
+                }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Box(Modifier.height(27.dp), contentAlignment = Alignment.Center) { NavGlyph(if (j == 4) 10 else if (j == 2 && tab == j) 16 else j, if (tab == j) Deep else Ink) }
                     Txt(label, if (j == tabs.lastIndex) 10 else 11, tab == j, if (tab == j) Deep else Ink, max = 1)
                 }
@@ -932,15 +940,56 @@ internal fun distanceLabel(meters: Double): String {
         ReminderSetting(prefs)
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
-    FatigueSleepSettings()
     var homeEditor by rememberSaveable { mutableStateOf(false) }
-    SettingRow("Alamat Rumah", "Pin lokal & radius 100 m", 3) { homeEditor=true }
+    var devScreen by rememberSaveable { mutableStateOf(false) }
+    SettingSection("Data tidur & Lokasi") {
+        FatigueSleepSettings()
+        SettingRow("Alamat Rumah", "Tandai untuk deteksi mulai & selesai bekerja", 3) { homeEditor = true }
+    }
+    SettingSection("Developer") {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                DevFatigueState.open(java.time.LocalDate.now(FATIGUE_WIB))
+                devScreen = true
+            }.heightIn(min = 58.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(36.dp).background(OnboardingMint, CircleShape), contentAlignment = Alignment.Center) {
+                NavGlyph(23, Deep)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Txt("Mode Developer", 13, true)
+                Txt("Bypass sensor untuk simulasi & uji coba Skor Lelah", 11, color = Muted)
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = DevFatigueState.enabled,
+                onCheckedChange = { on ->
+                    if (on) {
+                        DevFatigueState.open(java.time.LocalDate.now(FATIGUE_WIB))
+                        DevFatigueState.apply(java.time.LocalDate.now(FATIGUE_WIB))
+                        devScreen = true
+                    } else {
+                        DevFatigueState.enabled = false
+                    }
+                },
+                modifier = Modifier.semantics { contentDescription = "Mode Developer" },
+            )
+        }
+    }
     if (homeEditor) androidx.compose.ui.window.Dialog(onDismissRequest={homeEditor=false}, properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color=Fog) {
             Column {
                 TextButton(onClick={ HomeLocationStore.save(settingsContext, null); homeEditor=false }) { Txt("Hapus rumah & jeda pencatatan") }
                 GoogleHomeAddressScreen({homeEditor=false}, { home -> HomeLocationStore.save(settingsContext,home); homeEditor=false }, editing=true)
             }
+        }
+    }
+    if (devScreen) androidx.compose.ui.window.Dialog(onDismissRequest = { devScreen = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = Fog) {
+            DevFatigueScreen { devScreen = false }
         }
     }
     FatigueQaEntry()
@@ -950,7 +999,7 @@ internal fun distanceLabel(meters: Double): String {
                 when (name) {
                     "Profil Driver" -> {
                         SettingRow("Nama panggilan", p.name.ifBlank { "Tambahkan nama" }, 6) { detail = null; edit(1) }
-                        SettingRow("Usia", ageOptions.getOrNull(p.age) ?: "Opsional", 6) { detail = null; edit(2) }
+                        SettingRow("Usia", ageOptions.getOrNull(p.age) ?: "Belum diisi", 6) { detail = null; edit(2) }
                         SettingRow("Pengalaman", tenureOptions.getOrNull(p.tenure) ?: "Belum diisi", 7) { detail = null; edit(4) }
                     }
                     "Jadwal & Wilayah" -> {
@@ -960,7 +1009,7 @@ internal fun distanceLabel(meters: Double): String {
                     else -> {
                         TrackingPrivacyChoices(prefs)
                         SahayaPermissionPanel()
-                        Txt("Rute GPS bersifat opsional dan disimpan di HP. Atur penyimpanan atau hapus rute lewat Kinerja. Pencarian Google hanya mengirim titik yang dibulatkan setelah kamu setuju.", 12)
+                        Txt("Rute GPS disimpan di HP. Atur penyimpanan atau hapus rute lewat Kinerja. Pencarian Google hanya mengirim titik yang dibulatkan setelah kamu setuju.", 12)
                         if (placesConsent) TextButton(onClick = revokePlacesConsent) { Txt("Cabut persetujuan pencarian Google", 12, true, Deep) }
                     }
                 }
@@ -969,9 +1018,11 @@ internal fun distanceLabel(meters: Double): String {
 }
 
 @Composable private fun SettingSection(title: String, rows: @Composable ColumnScope.() -> Unit) {
-    ReferenceCard(Modifier.fillMaxWidth()) {
-        Txt(title, 15, true, Deep, Modifier.padding(start = 13.dp, top = 13.dp, bottom = 3.dp))
-        rows()
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Line), shadowElevation = 2.dp) {
+        Column {
+            Txt(title, 15, true, Deep, Modifier.padding(start = 14.dp, top = 13.dp, bottom = 3.dp))
+            rows()
+        }
     }
     Gap(13)
 }
@@ -982,7 +1033,7 @@ internal fun distanceLabel(meters: Double): String {
             .heightIn(min = 58.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(34.dp).background(Pale, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(OnboardingMint, CircleShape), contentAlignment = Alignment.Center) {
             NavGlyph(glyph, Deep)
         }
         Spacer(Modifier.width(10.dp))
@@ -1053,6 +1104,7 @@ internal fun distanceLabel(meters: Double): String {
                 drawPath(moon, color)
             }
             22 -> line(13 to 4, 7 to 10, 13 to 16)
+            23 -> { line(7 to 6, 3 to 10, 7 to 14); line(13 to 6, 17 to 10, 13 to 14); line(11 to 5, 9 to 15) }
             15 -> line(5 to 8,10 to 13,15 to 8)
             14 -> line(8 to 5,13 to 10,8 to 15)
             6 -> { drawCircle(color,3*u,point(10f,6f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5f*u)); line(4 to 17,4 to 14,7 to 11,13 to 11,16 to 14,16 to 17) }

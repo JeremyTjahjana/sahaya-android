@@ -1,0 +1,291 @@
+package id.sahaya.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+
+internal enum class DevField { SLEEP, WAKE, RIDE, HOT, REST }
+
+internal data class DevFatigueDraft(
+    val sleepText: String = "00.30",
+    val wakeText: String = "05.45",
+    val rideHours: String = "4",
+    val rideMinutes: String = "20",
+    val hotHours: String = "1",
+    val hotMinutes: String = "45",
+    val restMinutes: String = "30",
+    val nightPeak: Boolean = false,
+)
+
+internal data class DevFatigueCalculation(
+    val result: FatigueResult?,
+    val restMinutes: Int,
+    val errors: Map<DevField, String>,
+)
+
+internal fun devFatigueCalculate(day: LocalDate, draft: DevFatigueDraft): DevFatigueCalculation {
+    val errors = mutableMapOf<DevField, String>()
+    fun parseClock(raw: String): LocalTime? {
+        val cleaned = raw.trim().replace('.', ':')
+        val parts = cleaned.split(':')
+        if (parts.size != 2) return null
+        val h = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+        val m = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+        return LocalTime.of(h, m)
+    }
+    val sleepTime = parseClock(draft.sleepText)
+    val wakeTime = parseClock(draft.wakeText)
+    if (sleepTime == null) errors[DevField.SLEEP] = "Isi jam mulai tidur (JJ.MM)."
+    if (wakeTime == null) errors[DevField.WAKE] = "Isi jam bangun (JJ.MM)."
+    fun parseDuration(hRaw: String, mRaw: String, field: DevField): Int? {
+        val h = hRaw.trim().ifEmpty { "0" }.toIntOrNull()?.takeIf { it in 0..24 }
+        val m = mRaw.trim().ifEmpty { "0" }.toIntOrNull()?.takeIf { it in 0..59 }
+        val total = if (h != null && m != null) (h * 60 + m).takeIf { it <= 1440 } else null
+        if (total == null) errors[field] = "Isi 0–24 jam dan 0–59 menit."
+        return total
+    }
+    val ride = parseDuration(draft.rideHours, draft.rideMinutes, DevField.RIDE)
+    val hot = parseDuration(draft.hotHours, draft.hotMinutes, DevField.HOT)
+    val rest = draft.restMinutes.trim().ifEmpty { "0" }.toIntOrNull()?.takeIf { it in 0..1440 }
+    if (rest == null || (ride != null && rest + ride > 1440)) {
+        errors[DevField.REST] = "Berkendara dan istirahat maksimal 24 jam."
+    }
+    if (hot != null && ride != null && hot > ride) {
+        errors[DevField.HOT] = "Durasi panas tidak boleh melebihi berkendara."
+    }
+    if (sleepTime != null && sleepTime == wakeTime) {
+        errors[DevField.WAKE] = "Jam bangun harus berbeda dari mulai tidur."
+    }
+    if (errors.isNotEmpty()) return DevFatigueCalculation(null, rest ?: 0, errors)
+    val at = day.atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
+    val wake = day.atTime(wakeTime!!).atZone(FATIGUE_WIB).toInstant().let { if (it > at) it.minusSeconds(86400) else it }
+    val sleep = wake.atZone(FATIGUE_WIB).toLocalDate().atTime(sleepTime!!).atZone(FATIGUE_WIB).toInstant()
+        .let { if (it >= wake) it.minusSeconds(86400) else it }
+    val sleepMinutes = FatigueSpan(sleep, wake).intersect(FatigueSpan(at.minusSeconds(86400), at))?.minutes ?: 0.0
+    val clockPoints = if (draft.nightPeak) 15.0 else 0.0
+    val result = fatigueResultFromFeatures(
+        at = at,
+        sleepMinutes = sleepMinutes,
+        awakeMinutes = Duration.between(wake, at).toMillis() / 60_000.0,
+        clockPoints = clockPoints,
+        rideMinutes = ride!!.toDouble(),
+        recentLoadMinutes = fatigueRestCredit(fatigueAddRideLoad(0.0, ride.toDouble()), rest!!.toDouble()),
+        degreeHours = hot!! / 60.0 * fatigueExcessHeat(32.0, 65.0),
+        hotMinutes = hot.toDouble(),
+    )
+    return DevFatigueCalculation(result, rest, emptyMap())
+}
+
+internal object DevFatigueState {
+    var enabled by mutableStateOf(false)
+    var day by mutableStateOf(LocalDate.now(FATIGUE_WIB))
+        private set
+    var draft by mutableStateOf(DevFatigueDraft())
+    var applied by mutableStateOf<FatigueResult?>(null)
+        private set
+    var appliedRestMinutes by mutableIntStateOf(30)
+        private set
+
+    fun open(today: LocalDate) {
+        day = today
+        if (applied == null) {
+            val calc = devFatigueCalculate(today, draft)
+            applied = calc.result
+            appliedRestMinutes = calc.restMinutes
+        }
+    }
+
+    fun apply(today: LocalDate): Boolean {
+        day = today
+        val calc = devFatigueCalculate(today, draft)
+        val result = calc.result ?: return false
+        applied = result
+        appliedRestMinutes = calc.restMinutes
+        enabled = true
+        return true
+    }
+
+    fun reset() {
+        draft = DevFatigueDraft()
+    }
+
+    fun projectedFor(today: LocalDate): FatigueResult? =
+        if (enabled && day == today) applied else null
+
+    fun breaksFor(today: LocalDate): List<FatigueBreak> {
+        val current = projectedFor(today) ?: return emptyList()
+        if (appliedRestMinutes <= 0) return emptyList()
+        val end = current.at.minusSeconds(1800)
+        val start = end.minusSeconds(appliedRestMinutes * 60L)
+        return listOf(FatigueBreak("dev-rest", FatigueSpan(start, end), end))
+    }
+}
+
+@Composable
+internal fun DevFatigueScreen(close: () -> Unit) {
+    BackHandler { close() }
+    val today = remember { LocalDate.now(FATIGUE_WIB) }
+    LaunchedEffect(today) { DevFatigueState.open(today) }
+    val draft = DevFatigueState.draft
+    val calculation = remember(today, draft) { devFatigueCalculate(today, draft) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            TextButton(onClick = close, modifier = Modifier.align(Alignment.CenterStart), contentPadding = PaddingValues(end = 12.dp)) {
+                Txt("‹  Kembali", 15, true)
+            }
+            Txt("Mode Dev", 22, true, modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
+                NavGlyph(23, Color(0xFF1A2E22))
+            }
+        }
+        Surface(color = Color(0xFFDC7A19), shape = CircleShape) {
+            Txt("DEVELOPER MODE ACTIVE", 12, true, Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+        }
+        Txt("Membuat data simulasi agar Skor Lelah tidak 'belum lengkap' (bypass).", 12, color = Color(0xFF4F6255))
+        DevCard {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Txt("Hasil Simulasi Skor Lelah (Real-time)", 15, true, modifier = Modifier.weight(1f))
+                Txt("Bypass Sensor Aktif", 11, color = Color(0xFF4F6255))
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("${calculation.result?.parts?.score ?: "—"} / 100", 36, true, modifier = Modifier.testTag("dev-fatigue-output"))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NavGlyph(18, Color(0xFF1A2E22))
+                    FatigueSegments(calculation.result?.parts?.score, Modifier.weight(1f))
+                }
+                calculation.result?.parts?.let { p ->
+                    val sleepAwake = ((p.sleep ?: 0.0) + (p.awake ?: 0.0)).toInt()
+                    val rideHeat = ((p.rideLong ?: 0.0) + (p.rideShort ?: 0.0) + (p.heat ?: 0.0)).toInt()
+                    val clock = p.clock.toInt()
+                    Txt("Tidur & Terjaga: +$sleepAwake | Berkendara: +$rideHeat | Jam Rawan: +$clock", 12, color = Color(0xFF4F6255))
+                }
+            }
+        }
+        DevCard("Parameter Tidur & Terjaga") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Txt("Jam Mulai Tidur", 13, color = Color(0xFF4F6255))
+                    Gap(4)
+                    OutlinedTextField(
+                        draft.sleepText,
+                        { DevFatigueState.draft = draft.copy(sleepText = it.take(5)) },
+                        Modifier.fillMaxWidth().testTag("dev-sleep"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        isError = DevField.SLEEP in calculation.errors,
+                    )
+                    calculation.errors[DevField.SLEEP]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Txt("Jam Bangun", 13, color = Color(0xFF4F6255))
+                    Gap(4)
+                    OutlinedTextField(
+                        draft.wakeText,
+                        { DevFatigueState.draft = draft.copy(wakeText = it.take(5)) },
+                        Modifier.fillMaxWidth().testTag("dev-wake"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        isError = DevField.WAKE in calculation.errors,
+                    )
+                    calculation.errors[DevField.WAKE]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
+                }
+            }
+        }
+        DevCard("Parameter Aktivitas") {
+            DevDurationRow(
+                "Total Berkendara (24 Jam)", draft.rideHours, draft.rideMinutes, "dev-ride",
+                calculation.errors[DevField.RIDE],
+                onHours = { DevFatigueState.draft = draft.copy(rideHours = it.filter(Char::isDigit).take(2)) },
+                onMinutes = { DevFatigueState.draft = draft.copy(rideMinutes = it.filter(Char::isDigit).take(2)) },
+            )
+            DevDurationRow(
+                "Di Cuaca Panas", draft.hotHours, draft.hotMinutes, "dev-hot",
+                calculation.errors[DevField.HOT],
+                onHours = { DevFatigueState.draft = draft.copy(hotHours = it.filter(Char::isDigit).take(2)) },
+                onMinutes = { DevFatigueState.draft = draft.copy(hotMinutes = it.filter(Char::isDigit).take(2)) },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Total Istirahat", 14, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    draft.restMinutes,
+                    { DevFatigueState.draft = draft.copy(restMinutes = it.filter(Char::isDigit).take(4)) },
+                    Modifier.width(96.dp).testTag("dev-rest"),
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    isError = DevField.REST in calculation.errors,
+                )
+                Txt("menit", 13)
+            }
+            calculation.errors[DevField.REST]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
+        }
+        DevCard("C. Konteks & Jam Rawan") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt("Jam Rawan (00.00 - 06.00 WIB)", 14, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = draft.nightPeak,
+                    onCheckedChange = { DevFatigueState.draft = draft.copy(nightPeak = it) },
+                    modifier = Modifier.testTag("dev-night-peak"),
+                )
+            }
+        }
+        Button(
+            onClick = { if (DevFatigueState.apply(today)) close() },
+            enabled = calculation.result != null,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22B55E), contentColor = Color.White),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("dev-apply"),
+        ) {
+            Txt("Terapkan Simulasi ke Aplikasi", 15, true, if (calculation.result != null) Color.White else Color(0xFF465A4C))
+        }
+        TextButton(onClick = DevFatigueState::reset, modifier = Modifier.fillMaxWidth().testTag("dev-reset")) {
+            Txt("Reset ke Data Default", 14, true, Color(0xFF4F6255))
+        }
+    }
+}
+
+@Composable
+private fun DevCard(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFD7E4D9)),
+        shadowElevation = 2.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (title != null) Txt(title, 17, true)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DevDurationRow(
+    label: String, hours: String, minutes: String, tag: String, error: String?,
+    onHours: (String) -> Unit, onMinutes: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Txt(label, 14, modifier = Modifier.weight(1f))
+        OutlinedTextField(hours, onHours, Modifier.width(56.dp).testTag("$tag-hours"), singleLine = true, shape = RoundedCornerShape(10.dp), isError = error != null)
+        Txt("jam", 12)
+        OutlinedTextField(minutes, onMinutes, Modifier.width(56.dp).testTag("$tag-minutes"), singleLine = true, shape = RoundedCornerShape(10.dp), isError = error != null)
+        Txt("menit", 12)
+    }
+    if (error != null) Txt(error, 11, color = Color(0xFF9A2D22))
+}

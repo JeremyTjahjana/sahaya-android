@@ -2,10 +2,14 @@ package id.sahaya.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -149,31 +153,56 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
             .orEmpty().map { it.metadata.dataOrigin.packageName }.distinct().sorted() else emptyList()
         if (opted && !granted) runCatching { clearSnapshots() }
     }
-    Txt("Data tidur", 16, true)
-    Txt("Opsional. Catatan tidur hanya dibaca di HP untuk Skor Lelah.", 12)
-    if (granted) {
-        Txt(if (sources.size > 1 && source !in sources) "Pilih satu sumber tidur." else "Health Connect terhubung", 12)
-        if (sources.size > 1 || (source != null && source !in sources)) sources.forEach { pkg ->
-            val label = remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) }
-            TextButton(onClick = { scope.launch {
-                TripStore.lock.withLock {
-                    TripDatabase.open(context).trips().eraseFatigueSnapshots(Long.MIN_VALUE, Long.MAX_VALUE)
-                    prefs.edit().putString(FATIGUE_SLEEP_SOURCE, pkg).apply()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).background(OnboardingMint, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            NavGlyph(19, OnboardingGreen)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Txt("Health Connect (Data Tidur)", 13, true)
+            Txt(
+                when {
+                    granted -> "Terhubung"
+                    fatigueHealthClient(context) == null -> "Belum tersedia di perangkat ini"
+                    else -> "Belum terhubung"
+                },
+                11,
+                color = androidx.compose.ui.graphics.Color(0xFF4F6255),
+            )
+        }
+        if (opted || granted) {
+            TextButton(onClick = {
+                prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, false).putBoolean("fatigue_example_retired", true).remove(FATIGUE_SLEEP_SOURCE).apply()
+                opted = false; source = null
+                scope.launch { clearSnapshots() }
+            }) { Txt("Putuskan", 12, true, OnboardingGreen) }
+        } else if (fatigueHealthClient(context) != null) {
+            TextButton(onClick = {
+                scope.launch {
+                    if (fatigueCanReadSleep(context)) { prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, true).apply(); opted = true }
+                    else request.launch(setOf(fatigueSleepPermission))
                 }
-                source = pkg
-            } },
-                enabled = source != pkg) { Text(label) }
+            }) { Txt("Hubungkan", 12, true, OnboardingGreen) }
         }
-    } else if (fatigueHealthClient(context) == null) Txt("Health Connect belum tersedia di perangkat ini.", 12)
-    else TextButton(onClick = {
-        scope.launch {
-            if (fatigueCanReadSleep(context)) { prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, true).apply(); opted = true }
-            else request.launch(setOf(fatigueSleepPermission))
+    }
+    if (granted && (sources.size > 1 || (source != null && source !in sources))) {
+        Column(Modifier.padding(start = 58.dp, end = 12.dp, bottom = 6.dp)) {
+            sources.forEach { pkg ->
+                val label = remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) }
+                TextButton(onClick = { scope.launch {
+                    TripStore.lock.withLock {
+                        TripDatabase.open(context).trips().eraseFatigueSnapshots(Long.MIN_VALUE, Long.MAX_VALUE)
+                        prefs.edit().putString(FATIGUE_SLEEP_SOURCE, pkg).apply()
+                    }
+                    source = pkg
+                } }, enabled = source != pkg) { Txt(label, 12) }
+            }
         }
-    }) { Text("Hubungkan Health Connect") }
-    if (opted) TextButton(onClick = {
-        prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, false).putBoolean("fatigue_example_retired",true).remove(FATIGUE_SLEEP_SOURCE).apply()
-        opted = false; source = null
-        scope.launch { clearSnapshots() }
-    }) { Text("Putuskan akses data tidur") }
+    }
 }

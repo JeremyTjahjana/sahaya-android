@@ -56,7 +56,6 @@ internal fun rideDuration(minutes: Double?): String {
     Surface(onClick = open, modifier = Modifier.testTag("fatigue-badge"), shape = RoundedCornerShape(14.dp),
         color = Color.White, border = BorderStroke(1.dp, FatigueBorder), shadowElevation = 1.dp) {
         Column(Modifier.heightIn(min = 64.dp).padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (example) Txt("Contoh", 10, color = FatigueMuted, modifier = Modifier.align(Alignment.End))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Skor lelah ›", 12, true)
                 Txt(result.parts.score?.let { "$it/100" } ?: "—", 14, true)
@@ -88,9 +87,6 @@ internal fun rideDuration(minutes: Double?): String {
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Dihitung ${fatigueTime(result.at)}", 12, color = FatigueMuted)
-                if (example) Surface(shape = CircleShape, color = Color(0xFFF3F6F4), border = BorderStroke(1.dp, FatigueBorder)) {
-                    Txt("Contoh", 11, true, FatigueMuted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
-                }
             }
             if (result.parts.score == null) Txt("Data belum lengkap", 14, true)
             FatigueFact("Tidur tercatat", rideDuration(result.sleepMinutes))
@@ -151,18 +147,21 @@ internal fun rideDuration(minutes: Double?): String {
 }
 @Composable internal fun FatigueDailyScreen(date: LocalDate, result: FatigueResult?, readings: List<FatigueResult> = emptyList(),
     recordedMinutes: Double? = null, snapshots: List<FatigueSnapshotRow> = emptyList(), dayRideMinutes: Double? = null,
-    example: Boolean = false, back: () -> Unit) {
+    breaks: List<FatigueBreak> = emptyList(), example: Boolean = false, back: () -> Unit) {
     val today = LocalDate.now(FATIGUE_WIB)
     val selected = result?.takeIf { it.at.atZone(FATIGUE_WIB).toLocalDate() == date }
     val points = (readings.filter { it.at.atZone(FATIGUE_WIB).toLocalDate()==date }.mapNotNull { r -> r.parts.score?.let { r.at to it } } +
-        snapshots.filter { Instant.ofEpochMilli(it.atWall).atZone(FATIGUE_WIB).toLocalDate()==date }.map { Instant.ofEpochMilli(it.atWall) to it.score })
+        snapshots.filter { Instant.ofEpochMilli(it.atWall).atZone(FATIGUE_WIB).toLocalDate()==date }.map { Instant.ofEpochMilli(it.atWall) to it.score } +
+        listOfNotNull(selected?.let { r -> r.parts.score?.let { r.at to it } }))
         .distinctBy { it.first }.sortedBy { it.first }.takeLast(4)
+    val restMinutes = selected?.let { r -> breaks.filter { it.confirmedAt <= r.at }.sumOf { it.span.minutes }.toInt() } ?: 0
+    val shownRide = dayRideMinutes ?: selected?.rideMinutes
     Column(Modifier.fillMaxSize().testTag("fatigue-daily").verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick=back, modifier=Modifier.size(44.dp)) { NavGlyph(22, Color(0xFF1A2E22)) }
             Column(Modifier.weight(1f)) {
                 Txt(if (date==today) "Ringkasan Hari Ini" else "Ringkasan", 23, true)
-                Txt(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("id-ID"))) + if (example) " · Contoh" else "", 13, color = FatigueMuted)
+                Txt(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("id-ID"))), 13, color = FatigueMuted)
             }
             Box(Modifier.size(42.dp).background(OnboardingMint, CircleShape), contentAlignment = Alignment.Center) {
                 Art(R.drawable.v3_helmet, Modifier.size(28.dp))
@@ -171,20 +170,34 @@ internal fun rideDuration(minutes: Double?): String {
         SummaryPlate("Cerita singkat${if (date==today) " hari ini" else ""}") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Txt("Berkendara tercatat: ${dayRideMinutes?.let { "${it.toInt()} mnt" } ?: "Belum ada catatan berkendara"}", 16, true)
-                    selected?.let { r ->
-                        Txt("Skor lelah ${r.parts.score?.let { "$it/100" } ?: "—"} · ${rideDuration(r.hotMinutes)} saat panas.", 13, color = FatigueMuted)
-                        if (r.rideMinutes==null && recordedMinutes!=null) Txt("Tercatat sebagian · ${rideDuration(recordedMinutes)} bergerak", 12, color = FatigueMuted)
-                    } ?: Txt("Belum ada hasil skor tersimpan untuk tanggal ini.", 13, color = FatigueMuted)
+                    val story = when {
+                        shownRide != null && selected?.hotMinutes != null && selected.hotMinutes > 0 ->
+                            "Kamu berkendara ${rideDuration(shownRide)}. Sebanyak ${rideDuration(selected.hotMinutes)} bertepatan dengan prakiraan panas."
+                        shownRide != null ->
+                            "Berkendara tercatat: ${rideDuration(shownRide)}."
+                        else -> "Belum ada catatan berkendara hari ini."
+                    }
+                    Txt(story, 15, true)
+                    selected?.parts?.score?.let { score ->
+                        val statusText = when {
+                            score >= 65 -> "Kelelahan tinggi ($score/100)"
+                            score >= 35 -> "Kelelahan sedang ($score/100)"
+                            else -> "Kelelahan ringan ($score/100)"
+                        }
+                        Txt("Skor lelah: $statusText", 13, color = FatigueMuted)
+                    }
+                    if (selected?.rideMinutes == null && recordedMinutes != null) {
+                        Txt("Tercatat sebagian · ${rideDuration(recordedMinutes)} bergerak", 12, color = FatigueMuted)
+                    }
                 }
                 Art(R.drawable.v3_helmet, Modifier.size(56.dp))
             }
-            if (selected != null && selected.rideMinutes != null) {
+            if (restMinutes > 0) {
                 Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
-                    Txt("Kalender WIB · Hanya interval GPS bergerak pada tanggal ini.", 12, true, OnboardingGreen, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
+                    Txt("Rehat terkonfirmasi: $restMinutes mnt", 14, true, Color(0xFF1A2E22), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
                 }
             }
-            Txt("Berhenti biasa tidak dihitung rehat.", 12, color = FatigueMuted)
+            Txt("Berhenti biasa tidak dihitung rehat", 12, color = FatigueMuted)
         }
         if (points.isNotEmpty()) SummaryPlate("Perubahan yang penting") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
@@ -210,33 +223,45 @@ internal fun rideDuration(minutes: Double?): String {
                 }
             }
         }
-        if (date==today) SummaryPlate("Rencana tidur malam ini", badge = "Opsional") {
-            var expanded by remember { mutableStateOf(false) }
-            var wake by remember { mutableStateOf("") }
-            var window by remember { mutableStateOf("") }
-            Surface(onClick = { expanded = !expanded }, shape = CircleShape, color = Color(0xFFF8FAF8), border = BorderStroke(1.dp, FatigueBorder)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(22.dp).background(Color(0xFF1A2E22), CircleShape), contentAlignment = Alignment.Center) {
-                        NavGlyph(15, Color.White)
+        if (date==today) SummaryPlate("Rekomendasi tidur malam ini") {
+            var wakeMenu by remember { mutableStateOf(false) }
+            var wakeOption by remember { mutableStateOf(java.time.LocalTime.of(5, 30)) }
+            val rec = remember(selected?.parts?.score, wakeOption) {
+                fatigueSleepRecommendation(selected?.parts?.score, wakeOption)
+            }
+            val fmt = DateTimeFormatter.ofPattern("HH.mm")
+            val hoursLabel = if (rec.durationMinutes % 60 == 0) "${rec.durationMinutes / 60} jam" else "${rec.durationMinutes / 60} j ${rec.durationMinutes % 60} m"
+            Txt("${rec.levelLabel} · ${rec.guidance}", 13, color = FatigueMuted)
+            Box {
+                Surface(onClick = { wakeMenu = true }, shape = CircleShape, color = Color(0xFFF8FAF8), border = BorderStroke(1.dp, FatigueBorder)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp).background(Color(0xFF1A2E22), CircleShape), contentAlignment = Alignment.Center) {
+                            NavGlyph(15, Color.White)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Txt("Jam bangun besok: ${rec.wakeTime.format(fmt)} · $hoursLabel", 14, true, modifier = Modifier.weight(1f))
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Txt("Atur jam bangun besok", 14, true, modifier = Modifier.weight(1f))
+                }
+                DropdownMenu(wakeMenu, { wakeMenu = false }) {
+                    listOf(
+                        java.time.LocalTime.of(4, 30),
+                        java.time.LocalTime.of(5, 0),
+                        java.time.LocalTime.of(5, 30),
+                        java.time.LocalTime.of(6, 0),
+                        java.time.LocalTime.of(6, 30),
+                        java.time.LocalTime.of(7, 0),
+                    ).forEach { time ->
+                        DropdownMenuItem(text = { Txt("Bangun pukul ${time.format(fmt)}") }, onClick = { wakeOption = time; wakeMenu = false })
+                    }
                 }
             }
-            if (expanded) {
-                OutlinedTextField(wake, { wake=it }, label={Txt("Jam bangun besok (HH:mm)")}, modifier=Modifier.fillMaxWidth(), singleLine=true, shape = RoundedCornerShape(12.dp))
-                OutlinedTextField(window, { window=it }, label={Txt("Jendela waktu tidur (menit)")}, modifier=Modifier.fillMaxWidth(), singleLine=true, shape = RoundedCornerShape(12.dp))
-                val now=Instant.now()
-                val plan=runCatching { fatigueSleepPlan(now, date.plusDays(1).atTime(java.time.LocalTime.parse(wake)).atZone(FATIGUE_WIB).toInstant(), window.toLong()) }.getOrNull()
-                if (plan!=null) Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NavGlyph(21, Color(0xFF1A2E22))
-                        Spacer(Modifier.width(10.dp))
-                        Txt("Sisihkan waktu ${fatigueTime(plan.from)} sampai ${fatigueTime(plan.until)}${if (plan.shortened) " · Jendela tersisa lebih pendek" else ""}", 14, true)
-                    }
-                } else if (wake.isNotBlank() || window.isNotBlank()) Txt("Isi jam valid dan jendela 1–1440 menit.", 13)
+            Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NavGlyph(21, Color(0xFF1A2E22))
+                    Spacer(Modifier.width(10.dp))
+                    Txt("Sisihkan waktu ${rec.bedTime.format(fmt)}–${rec.wakeTime.format(fmt)}", 15, true)
+                }
             }
-            Txt("Rencana ini tidak mengubah skor.", 12, color = FatigueMuted)
         }
     }
 }

@@ -140,3 +140,23 @@ internal fun fatigueScore(input: FatigueInput): FatigueResult {
         degreeHours.takeIf { heatKnown }, hot.takeIf { heatKnown }
     )
 }
+
+internal data class SleepRecommendation(
+    val durationMinutes: Int,
+    val bedTime: java.time.LocalTime,
+    val wakeTime: java.time.LocalTime,
+    val levelLabel: String,
+    val guidance: String,
+)
+
+internal fun fatigueSleepRecommendation(
+    score: Int?,
+    wakeTime: java.time.LocalTime = java.time.LocalTime.of(5, 30),
+): SleepRecommendation {
+    val (minutes, level, guidance) = when {
+        score != null && score >= 65 -> Triple(540, "Kelelahan tinggi", "Prioritaskan tidur lebih panjang untuk pemulihan penuh.")
+        score != null && score >= 35 -> Triple(480, "Kelelahan sedang", "Butuh tidur penuh agar stamina kembali optimal besok.")
+        else -> Triple(450, "Kelelahan ringan", "Jaga pola tidur teratur agar tetap bugar di jalan.")
+    }
+    return SleepRecommendation(minutes, wakeTime.minusMinutes(minutes.toLong()), wakeTime, level, guidance)
+}

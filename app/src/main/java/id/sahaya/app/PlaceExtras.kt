@@ -177,5 +177,5 @@ internal fun priceLabel(extras: PlaceExtrasStore, place: BogorPlace): String {
     val rupiah = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
     val range = if (price.min == price.max) "Rp${rupiah.format(price.min)}"
         else "Rp${rupiah.format(price.min)}–Rp${rupiah.format(price.max)}"
-    return if (entry.sample) "Contoh harga · $range" else "Harga kontribusi lokal · $range"
+    return if (entry.sample) range else "Harga kontribusi lokal · $range"
 }

@@ -52,10 +52,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
             else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         }
         if (Build.VERSION.SDK_INT >= 29) {
-            PermissionItem("Aktivitas fisik", if (granted[3]) "Diizinkan" else "Opsional · mendeteksi saat mulai berkendara", if (granted[3]) "Kelola aktivitas" else "Izinkan aktivitas") {
+            PermissionItem("Aktivitas fisik", if (granted[3]) "Diizinkan" else "Mendeteksi saat mulai berkendara", if (granted[3]) "Kelola aktivitas" else "Izinkan aktivitas") {
                 if (granted[3]) androidSettings() else recognition.launch(Manifest.permission.ACTIVITY_RECOGNITION)
             }
-            PermissionItem("Lokasi latar belakang", when { granted[4] -> "Diizinkan"; !granted[1] -> "Izinkan lokasi saat digunakan terlebih dahulu"; else -> "Opsional · untuk mulai otomatis dari latar" },
+            PermissionItem("Lokasi latar belakang", when { granted[4] -> "Diizinkan"; !granted[1] -> "Izinkan lokasi saat digunakan terlebih dahulu"; else -> "Untuk mulai otomatis dari latar" },
                 "Atur lokasi latar belakang", enabled = granted[1]) {
                 if (Build.VERSION.SDK_INT == 29 && !granted[4]) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else androidSettings()
             }
@@ -98,8 +98,8 @@ internal data class OnboardingPermissionState(
             PermissionSwitch("Akses Lokasi", "Rute disimpan di HP. Google menerima titik lokasi yang dibulatkan untuk mencari tempat terdekat.", state.location, location, "onboarding-location", 3,
                 androidx.compose.ui.graphics.Color(0xFFFFF0DE), androidx.compose.ui.graphics.Color(0xFFF58B23))
             PermissionSwitch("Notifikasi", "Pengingat dan status pelacakan.", state.notifications, notifications, "onboarding-notifications", 5)
-            PermissionSwitch("Aktivitas Fisik", "Opsional · mendeteksi awal berkendara, bukan faktor skor.", state.activity, activity, "onboarding-activity", 20)
-            PermissionSwitch("Health Connect", "Opsional · membaca catatan tidur di HP untuk Skor Lelah.", state.sleep, sleep, "onboarding-sleep", 19)
+            PermissionSwitch("Aktivitas Fisik", "Mendeteksi awal berkendara, bukan faktor skor.", state.activity, activity, "onboarding-activity", 20)
+            PermissionSwitch("Health Connect", "Membaca catatan tidur di HP untuk Skor Lelah.", state.sleep, sleep, "onboarding-sleep", 19)
             Gap(8)
         }
         OnboardingActions("Selesai & Lanjutkan", next, skip)

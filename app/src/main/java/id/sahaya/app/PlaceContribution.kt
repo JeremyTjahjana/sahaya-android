@@ -164,7 +164,7 @@ import kotlinx.coroutines.withContext
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(when {
-                    isSample -> "Mode Contoh · Tidak disimpan setelah aplikasi ditutup."
+                    isSample -> "Tidak disimpan setelah aplikasi ditutup."
                     local?.submitted == true -> "Sudah diajukan · perubahan di sini hanya tersimpan di HP."
                     editingNew && community != null -> "Draf dan foto tetap di HP. Usulan baru publik setelah 5 konfirmasi driver pilot."
                     else -> "Hanya disimpan di perangkat ini."
@@ -183,7 +183,7 @@ import kotlinx.coroutines.withContext
                     }
                     if (point.valid) Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
-                        Text(if (isSample) "Gunakan titik contoh ini." else "Gunakan titik lokasi ini untuk tempat umum (bukan rumah atau alamat pelanggan).")
+                        Text("Gunakan titik lokasi ini untuk tempat umum (bukan rumah atau alamat pelanggan).")
                     }
                     if (point.valid) Text(String.format(Locale.forLanguageTag("id-ID"), "Titik tempat: %.5f; %.5f", point.lat, point.lon),
                         style = MaterialTheme.typography.bodySmall)
@@ -207,14 +207,14 @@ import kotlinx.coroutines.withContext
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = showPriceError, modifier = Modifier.fillMaxWidth())
                 Text(if (showPriceError) "Isi kedua harga, dengan maksimum tidak lebih kecil dari minimum."
-                    else "Opsional. Masukkan 0 untuk gratis.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(review, { review = it.take(240) }, label = { Text("Ulasan singkat (opsional)") },
+                    else "Masukkan 0 untuk gratis.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(review, { review = it.take(240) }, label = { Text("Ulasan singkat") },
                     minLines = 2, maxLines = 3, modifier = Modifier.fillMaxWidth())
                 shownPhoto?.let { PlacePhoto(it, "Pratinjau foto tempat") }
                 TextButton(enabled = !busy, onClick = {
                     try { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                     catch (_: android.content.ActivityNotFoundException) { message = "Pemilih foto belum tersedia." }
-                }) { Text(if (shownPhoto == null) "Pilih foto (opsional)" else "Ganti foto") }
+                }) { Text(if (shownPhoto == null) "Pilih foto" else "Ganti foto") }
                 if (shownPhoto != null) TextButton(enabled = !busy,
                     onClick = { replacement = null; removePhoto = true }) { Text("Hapus foto") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -255,18 +255,12 @@ import kotlinx.coroutines.withContext
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${target.category.label} · Jarak perkiraan $distance")
                 target.address?.let { Text(it) }
-                if (photo != null) PlacePhoto(checkNotNull(photo), if (sample) "Foto contoh" else "Foto kontribusi lokal")
-                else if (sample) Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                    Box(Modifier.fillMaxWidth().sizeIn(minHeight = 60.dp), contentAlignment = Alignment.Center) {
-                        Text("Placeholder foto contoh")
-                    }
-                } else Text("Belum ada foto lokal.")
+                if (photo != null) PlacePhoto(checkNotNull(photo), "Foto tempat")
+                else Text("Belum ada foto lokal.")
                 Text(priceLabel(extras, target), style = MaterialTheme.typography.titleSmall)
                 Text(when {
                     local?.review == null -> "Belum ada ulasan lokal."
-                    sample && local.review.startsWith("Contoh ulasan:") -> local.review
-                    sample -> "Contoh ulasan: ${local.review}"
-                    else -> "Ulasan kontribusi lokal: ${local.review}"
+                    else -> local.review
                 })
                 if (target.category == PlaceCategory.Toilet && !sample) Text("Akses, biaya, dan jam buka belum dikonfirmasi.")
                 if (canOpenLink) TextButton(onClick = { linkUnavailable = !openPlaceLink(context, target, location) }) {

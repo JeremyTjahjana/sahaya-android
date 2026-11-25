@@ -3,11 +3,6 @@ import java.util.Locale
 
 internal const val WORK_REMINDER_MILLIS = TRIP_REST_MS
 
-internal fun durationClock(millis: Long): String {
-    val seconds = millis / 1_000
-    return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
-}
-
 internal data class SimulationState(
     val enabled: Boolean = false,
     val wall: java.time.Instant = java.time.Instant.EPOCH,

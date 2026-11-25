@@ -119,22 +119,6 @@ internal object ReminderEvents {
         remove(context) { it.id==id }
     }
 
-    fun testRest(context: Context) {
-        if (!DevSimulation.state.value.enabled || !DevSimulation.isAvailable(context)) return
-        remove(context) { it.simulated && it.kind == ReminderKind.Work }
-        onSimulatedWork(context, WORK_THRESHOLD_MILLIS)
-        events.value.firstOrNull { it.simulated && it.kind == ReminderKind.Work }?.let { post(context,it) }
-    }
-
-    fun onSimulatedWork(context: Context, durationMillis: Long) {
-        if (DevSimulation.isAvailable(context) && durationMillis >= WORK_THRESHOLD_MILLIS) {
-            enqueue(context, ReminderEvent(ReminderKind.Work, true, durationMillis))
-        }
-    }
-
-    fun onSimulatedStop(context: Context, lat: Double, lon: Double, durationMillis: Long) =
-        onStop(context, lat, lon, durationMillis, true)
-
     private fun onStop(context: Context, lat: Double, lon: Double, durationMillis: Long, simulated: Boolean) {
         if (durationMillis < STOP_MILLIS || lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
             !stopAllowed(context, simulated)) return
@@ -148,8 +132,8 @@ internal object ReminderEvents {
     }
 
     private fun stopAllowed(context: Context, simulated: Boolean): Boolean =
-        if (simulated) DevSimulation.isAvailable(context) && DevSimulation.state.value.enabled
-        else !DevSimulation.state.value.enabled && context.getSharedPreferences("work", Context.MODE_PRIVATE).trackingAllowed()
+        if (simulated) false
+        else context.getSharedPreferences("work", Context.MODE_PRIVATE).trackingAllowed()
 
     private fun enqueue(context: Context, item: ReminderEvent) {
         if (events.value.any { it.slot == item.slot }) return

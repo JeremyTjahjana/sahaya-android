@@ -1,7 +1,9 @@
-<data-extraction-rules><cloud-backup><exclude domain="database" path="sahaya-trips.db"/>
+<data-extraction-rules><cloud-backup><exclude domain="sharedpref" path="tracking_home.xml"/>
+<exclude domain="database" path="sahaya-trips.db"/>
 <exclude domain="database" path="sahaya-trips.db-wal"/>
 <exclude domain="database" path="sahaya-trips.db-shm"/>
-<exclude domain="database" path="sahaya-trips.db-journal"/></cloud-backup><device-transfer><exclude domain="database" path="sahaya-trips.db"/>
+<exclude domain="database" path="sahaya-trips.db-journal"/></cloud-backup><device-transfer><exclude domain="sharedpref" path="tracking_home.xml"/>
+<exclude domain="database" path="sahaya-trips.db"/>
 <exclude domain="database" path="sahaya-trips.db-wal"/>
 <exclude domain="database" path="sahaya-trips.db-shm"/>
 <exclude domain="database" path="sahaya-trips.db-journal"/></device-transfer></data-extraction-rules>

@@ -13,8 +13,27 @@ import com.google.android.libraries.places.widget.PlaceLoadListener
 import com.google.android.libraries.places.widget.model.Orientation
 
 internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
+    private fun consented() = context?.let {
+        it.getSharedPreferences("work", android.content.Context.MODE_PRIVATE).getBoolean("places_consent", false) && it.hasMapLocationPermission()
+    } == true
+    private val consentListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!consented()) dismissAllowingStateLoss()
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requireContext().getSharedPreferences("work", android.content.Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(consentListener)
+    }
+    override fun onDestroy() {
+        context?.getSharedPreferences("work", android.content.Context.MODE_PRIVATE)?.unregisterOnSharedPreferenceChangeListener(consentListener)
+        super.onDestroy()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (!consented()) dismissAllowingStateLoss()
+    }
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (!consented()) { dismissAllowingStateLoss(); return }
         val status = view.findViewById<android.widget.TextView>(R.id.sahaya_google_detail_status)
         view.findViewById<android.widget.Button>(R.id.sahaya_google_close).setOnClickListener { dismiss() }
         if (!BuildConfig.PLACES_ENABLED || !requireContext().googleMapsReady() || newPlacesClient(requireContext())==null) {
@@ -33,14 +52,14 @@ internal class GooglePlaceSheet : DialogFragment(R.layout.dialog_google_place) {
             Orientation.VERTICAL, R.style.SahayaPlacesTheme,
         )
         fragment.setPlaceLoadListener(object : PlaceLoadListener {
-            override fun onSuccess(place: Place) { if (this@GooglePlaceSheet.view === view) status.visibility = View.GONE }
+            override fun onSuccess(place: Place) { if (consented() && this@GooglePlaceSheet.view === view) status.visibility = View.GONE }
             override fun onFailure(e: Exception) {
-                if (this@GooglePlaceSheet.view === view) { status.visibility = View.VISIBLE; status.text = "Detail Google belum tersedia" }
+                if (consented() && this@GooglePlaceSheet.view === view) { status.visibility = View.VISIBLE; status.text = "Detail Google belum tersedia" }
             }
         })
         if (restored != null) { status.text="Detail dipulihkan. Jika kosong, tutup lalu ketuk tempat untuk mencoba kembali."; return }
         childFragmentManager.beginTransaction().replace(R.id.sahaya_google_details_container, fragment, CHILD).commitNow()
-        view.post { if (this.view === view && isAdded && fragment.isAdded) fragment.loadWithPlaceId(id) }
+        view.post { if (consented() && this.view === view && isAdded && fragment.isAdded) fragment.loadWithPlaceId(id) }
     }
     override fun onStart() {
         super.onStart()

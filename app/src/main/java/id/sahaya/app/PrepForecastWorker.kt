@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit
 
 internal class PrepForecastWorker(context: Context,params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result {
-        if (DevSimulation.state.value.enabled) return Result.success()
         val prefs=applicationContext.getSharedPreferences("work",Context.MODE_PRIVATE)
         val start=Instant.ofEpochMilli(inputData.getLong("start",0))
         val now=Instant.now()

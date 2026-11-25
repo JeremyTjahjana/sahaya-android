@@ -172,7 +172,7 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
         }
     }) { Text("Hubungkan Health Connect") }
     if (opted) TextButton(onClick = {
-        prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, false).remove(FATIGUE_SLEEP_SOURCE).apply()
+        prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, false).putBoolean("fatigue_example_retired",true).remove(FATIGUE_SLEEP_SOURCE).apply()
         opted = false; source = null
         scope.launch { clearSnapshots() }
     }) { Text("Putuskan akses data tidur") }

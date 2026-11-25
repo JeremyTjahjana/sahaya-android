@@ -1,75 +1,62 @@
 package id.sahaya.app
 
-import java.time.Instant
+import androidx.compose.runtime.*
+import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatterBuilder
-import java.time.format.ResolverStyle
-import java.util.Locale
+import java.time.LocalTime
 
-private val qaDateTime = DateTimeFormatterBuilder().appendPattern("uuuu-MM-dd HH:mm")
-    .toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
-internal fun qaInstant(date: String, time: String): Instant? = runCatching {
-    LocalDateTime.parse("${date.trim()} ${time.trim()}", qaDateTime).atZone(FATIGUE_WIB).toInstant()
-}.getOrNull()
-internal fun qaDecimal(text: String, limits: ClosedFloatingPointRange<Double>): Double? {
-    val raw = text.trim()
-    if (!Regex("[+-]?[0-9]+(?:[.,][0-9]+)?").matches(raw)) return null
-    return raw.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in limits }
+internal enum class QaClock(val label: String, val points: Double) {
+    NONE("Tidak", 0.0), EARLY("00.00–02.00 WIB", 8.0), NIGHT("02.00–06.00 WIB", 15.0), AFTERNOON("14.00–16.00 WIB", 5.0)
 }
-internal fun qaNoOverlap(spans: List<FatigueSpan>) =
-    spans.sortedBy { it.start }.zipWithNext().all { (a, b) -> a.end <= b.start }
-internal data class QaWeatherHour(val date: LocalDate, val hour: Int) {
-    init { require(hour in 0..23) }
-}
-internal data class QaWeatherFields(val t: String = "", val rh: String = "")
-internal data class QaWeatherParse(val slot: FatigueWeather?, val invalidFields: Set<String>)
-internal fun qaWeatherHour(key: QaWeatherHour, fields: QaWeatherFields): QaWeatherParse {
-    if (fields.t.isBlank() && fields.rh.isBlank()) return QaWeatherParse(null, emptySet())
-    val t = qaDecimal(fields.t, -80.0..65.0)
-    val rh = qaDecimal(fields.rh, 0.0..100.0)
-    val invalid = buildSet { if (t == null) add("t"); if (rh == null) add("rh") }
-    if (t == null || rh == null) return QaWeatherParse(null, invalid)
-    val start = key.date.atTime(key.hour, 0).atZone(FATIGUE_WIB).toInstant()
-    return QaWeatherParse(FatigueWeather(FatigueSpan(start, start.plusSeconds(3600)), t, rh), emptySet())
-}
-internal data class QaActivity(
-    val id: Int, val kind: String, val startDate: String = "", val startTime: String = "",
-    val endDate: String = "", val endTime: String = "", val selected: Boolean = false
+internal enum class QaField { SLEEP, WAKE, RIDE, HOT, REST }
+internal data class QaDuration(val hours: String, val minutes: String)
+internal data class QaDraft(
+    val sleep: LocalTime = LocalTime.of(0, 30), val wake: LocalTime = LocalTime.of(5, 45),
+    val ride: QaDuration = QaDuration("4", "20"), val hot: QaDuration = QaDuration("1", "45"),
+    val rest: String = "30", val clock: QaClock = QaClock.NONE,
+    val sleepText: String? = null, val wakeText: String? = null,
 )
-internal data class QaCalculation(val input: FatigueInput?, val errors: Map<String, String>)
-internal fun qaCalculate(date: String, time: String, rows: List<QaActivity>, complete: Boolean,
-    weather: Map<QaWeatherHour, QaWeatherFields>): QaCalculation {
-    val errors = mutableMapOf<String, String>()
-    val at = qaInstant(date, time)
-    if (at == null) errors["at"] = "Isi tanggal uuuu-MM-dd dan jam HH:mm yang valid (WIB)."
-    val spans = rows.mapNotNull { row ->
-        val start = qaInstant(row.startDate, row.startTime)
-        val end = qaInstant(row.endDate, row.endTime)
-        if (start == null) errors["${row.id}-start"] = "Tanggal atau jam mulai tidak valid."
-        if (end == null) errors["${row.id}-end"] = "Tanggal atau jam akhir tidak valid."
-        if (start != null && end != null && start >= end) errors["${row.id}-end"] = "Akhir harus sesudah mulai."
-        if (start != null && end != null && start < end) row to FatigueSpan(start, end) else null
+internal data class QaCalculation(val result: FatigueResult?, val errors: Map<QaField, String>)
+internal fun qaCalculate(day: LocalDate, draft: QaDraft): QaCalculation {
+    val errors = mutableMapOf<QaField, String>()
+    val sleepTime = if (draft.sleepText == null) draft.sleep else runCatching { LocalTime.parse(draft.sleepText.replace('.', ':')) }.getOrNull()
+    val wakeTime = if (draft.wakeText == null) draft.wake else runCatching { LocalTime.parse(draft.wakeText.replace('.', ':')) }.getOrNull()
+    if (sleepTime == null) errors[QaField.SLEEP] = "Isi jam mulai tidur JJ:MM yang valid."
+    if (wakeTime == null) errors[QaField.WAKE] = "Isi jam bangun JJ:MM yang valid."
+    fun minutes(value: QaDuration, field: QaField): Int? {
+        val h = value.hours.toIntOrNull()?.takeIf { it in 0..24 }
+        val m = value.minutes.toIntOrNull()?.takeIf { it in 0..59 }
+        val total = if (h != null && m != null) (h * 60 + m).takeIf { it <= 1440 } else null
+        if (total == null) errors[field] = "Isi 0–24 jam dan 0–59 menit, maksimum 24 jam."
+        return total
     }
-    if (!qaNoOverlap(spans.map { it.second })) {
-        spans.forEach { (row, span) ->
-            if (spans.any { it.first.id != row.id && it.second.intersect(span) != null })
-                errors["${row.id}-end"] = "Kegiatan tumpang tindih. Periksa mulai dan akhir."
-        }
-    }
-    val main = spans.filter { it.first.kind == "sleep" && it.first.selected }
-    if (main.size > 1) main.forEach { errors["${it.first.id}-end"] = "Pilih hanya satu tidur utama." }
-    val slots = weather.mapNotNull { (key, fields) ->
-        val parsed = qaWeatherHour(key, fields)
-        parsed.invalidFields.forEach { errors["${key.date}-${key.hour}-$it"] = "${if (it == "t") "Suhu −80–65 °C" else "Kelembapan 0–100%"}; isi angka desimal." }
-        parsed.slot
-    }
-    if (errors.isNotEmpty() || at == null) return QaCalculation(null, errors)
-    return QaCalculation(FatigueInput(at,
-        asleep = spans.filter { it.first.kind == "sleep" }.map { it.second }.takeIf { it.isNotEmpty() },
-        wokeAt = main.singleOrNull()?.second?.end?.takeIf { it <= at },
-        rides = if (complete) spans.filter { it.first.kind == "ride" }.map { it.second } else null,
-        breaks = spans.filter { it.first.kind == "rest" && it.first.selected }.map {
-            FatigueBreak(it.first.id.toString(), it.second, it.second.end)
-        }, weather = slots), emptyMap())
+    val ride = minutes(draft.ride, QaField.RIDE)
+    val hot = minutes(draft.hot, QaField.HOT)
+    val rest = draft.rest.toIntOrNull()?.takeIf { it in 0..1440 }
+    if (rest == null || (ride != null && rest + ride > 1440)) errors[QaField.REST] = "Berkendara dan istirahat maksimal 24 jam."
+    if (hot != null && ride != null && hot > ride) errors[QaField.HOT] = "Panas tidak boleh melebihi berkendara."
+    if (sleepTime != null && sleepTime == wakeTime) errors[QaField.WAKE] = "Jam bangun harus berbeda dari mulai tidur."
+    if (errors.isNotEmpty()) return QaCalculation(null, errors)
+    val at = day.atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
+    val wake = day.atTime(wakeTime!!).atZone(FATIGUE_WIB).toInstant().let { if (it > at) it.minusSeconds(86400) else it }
+    val sleep = wake.atZone(FATIGUE_WIB).toLocalDate().atTime(sleepTime!!).atZone(FATIGUE_WIB).toInstant()
+        .let { if (it >= wake) it.minusSeconds(86400) else it }
+    val sleepMinutes = FatigueSpan(sleep, wake).intersect(FatigueSpan(at.minusSeconds(86400), at))?.minutes ?: 0.0
+    return QaCalculation(fatigueResultFromFeatures(at, sleepMinutes, Duration.between(wake, at).toMillis() / 60_000.0,
+        draft.clock.points, ride!!.toDouble(), fatigueRestCredit(fatigueAddRideLoad(0.0, ride.toDouble()), rest!!.toDouble()),
+        hot!! / 60.0 * fatigueExcessHeat(32.0, 65.0), hot.toDouble()), emptyMap())
 }
+internal class QaSession(day: LocalDate) {
+    var day by mutableStateOf(day); private set
+    var draft by mutableStateOf(QaDraft())
+    var applied by mutableStateOf(checkNotNull(qaCalculate(day, draft).result)); private set
+    fun apply(): Boolean {
+        val result = qaCalculate(day, draft).result ?: return false
+        applied = result
+        return true
+    }
+    fun resetDraft() { draft = QaDraft() }
+    fun open(date: LocalDate) { if (date != day) { day = date; resetDraft(); apply() } }
+    fun appliedFor(date: LocalDate): FatigueResult? = applied.takeIf { date == day }
+}
+internal object FatigueQaState { val session = QaSession(LocalDate.now(FATIGUE_WIB)) }

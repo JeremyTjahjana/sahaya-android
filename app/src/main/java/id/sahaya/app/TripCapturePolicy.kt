@@ -15,19 +15,22 @@ internal fun fatigueInForecastArea(lat: Double, lon: Double, accuracy: Float): B
 }
 internal data class CaptureStep(val next: CaptureState, val point: TripFix?, val notice: Boolean,
     val accepted: AcceptedFatigueSpan? = null)
+internal fun TripFix.isCaptureFix(nowElapsed: Long): Boolean = elapsed >= 0 &&
+    lat in -90.0..90.0 && lon in -180.0..180.0 && accuracy in 0f..40f && nowElapsed - elapsed in 0L..30_000L
+
+internal fun continuousTripPair(dt: Long, meters: Double): Boolean =
+    dt in 1L..45_000L && meters in 0.0..(45.0 * dt / 1000.0)
+
 internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
     withinShift: Boolean, distance: (TripFix, TripFix) -> Double): CaptureStep {
-    if (!withinShift || fix == null || fix.elapsed < 0 || !fix.lat.isFinite() || !fix.lon.isFinite() ||
-        fix.lat !in -90.0..90.0 || fix.lon !in -180.0..180.0 || fix.accuracy !in 0f..40f ||
-        nowElapsed - fix.elapsed !in 0L..30_000L) {
+    if (!withinShift || fix == null || !fix.isCaptureFix(nowElapsed)) {
         return CaptureStep(state.copy(breakBeforeNext = true), null, false)
     }
     val last = state.last
     if (last != null && fix.elapsed <= last.elapsed) return CaptureStep(state, null, false)
     val dt = if (last != null) fix.elapsed - last.elapsed else 0
     val meters = if (last != null) distance(last, fix) else 0.0
-    val continuous = !state.breakBeforeNext && dt in 1L..45_000L && meters.isFinite() &&
-        meters >= 0.0 && meters <= 45.0 * dt / 1000.0
+    val continuous = !state.breakBeforeNext && continuousTripPair(dt, meters)
     val splitDay = last != null && last.dayKey != fix.dayKey
     val newSegment = !continuous || splitDay
     val moving = continuous && last != null && meters >= maxOf(last.accuracy, fix.accuracy, dt * 0.0028f).toDouble()

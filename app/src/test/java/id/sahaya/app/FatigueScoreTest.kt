@@ -3,6 +3,7 @@ package id.sahaya.app
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class FatigueScoreTest {
@@ -34,5 +35,20 @@ class FatigueScoreTest {
         assertNull(fatigueScore(input.copy(rides = null)).parts.score)
         assertNull(fatigueScore(input.copy(weather = input.weather.filterNot { it.span.start == at("12:00") })).parts.score)
         assertEquals(0.0, fatigueScore(input.copy(rides = emptyList(), weather = emptyList())).parts.heat!!, 0.0001)
+    }
+
+    @Test fun liveMissingCoverageKeepsMeasuredMinutesButNotHeatOrScore() {
+        val input = dimas("18:00")
+        val gap = fatigueScore(input.copy(weather = input.weather.filterNot { it.span.start == at("12:00") }))
+        assertEquals(setOf(FatigueMissing.WEATHER), gap.missing)
+        assertEquals(360.0, gap.rideMinutes!!, 0.0)
+        assertNull(gap.hotMinutes)
+        assertNull(gap.parts.heat)
+        assertNull(gap.parts.score)
+        val zero = fatigueScore(input.copy(rides = emptyList(), weather = emptyList()))
+        assertEquals(emptySet<FatigueMissing>(), zero.missing)
+        assertEquals(0.0, zero.hotMinutes!!, 0.0)
+        assertEquals(0.0, zero.recentLoadMinutes!!, 0.0)
+        assertNotNull(zero.parts.score)
     }
 }

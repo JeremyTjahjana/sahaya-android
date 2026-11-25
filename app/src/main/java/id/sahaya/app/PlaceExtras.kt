@@ -61,12 +61,12 @@ internal class PlaceExtrasStore(context: Context) {
     }
 
     fun recordFor(place: BogorPlace): PlaceExtra? = if (place.id.startsWith("demo:")) {
-        sampleEdits.firstOrNull { it.place.id == place.id } ?: demoRecords.firstOrNull { it.place.id == place.id }
+        sampleEdits.firstOrNull { it.place.id == place.id }
     } else records.firstOrNull { it.place.id == place.id }
 
     fun contributedPlaces(simulated: Boolean = false): List<BogorPlace> =
         records.filter { it.isNew }.map { it.place } + if (simulated) {
-            (sampleEdits + demoRecords).distinctBy { it.place.id }.map { it.place }
+            sampleEdits.distinctBy { it.place.id }.map { it.place }
         } else emptyList()
 
     suspend fun photoFor(record: PlaceExtra): Bitmap? = if (record.sample) samplePhotos[record.place.id]

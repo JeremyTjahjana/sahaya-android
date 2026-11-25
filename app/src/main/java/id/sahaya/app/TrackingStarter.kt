@@ -26,8 +26,8 @@ internal fun SharedPreferences.shiftAt(at: Instant) = runCatching { profile().wo
 
 internal fun trackingFacts(context: Context, origin: StartOrigin, age: Long? = null): StartFacts {
     val prefs=context.getSharedPreferences("work",Context.MODE_PRIVATE)
-    return StartFacts(origin, prefs.getBoolean(TRACKING_ENABLED,false) && !DevSimulation.state.value.enabled,
-        prefs.getBoolean(TRACKING_PAUSED,false), prefs.shiftAt(Instant.now())!=null,
+    return StartFacts(origin, prefs.getBoolean(TRACKING_ENABLED,false) && prefs.getBoolean("onboarded_v3", false),
+        prefs.getBoolean(TRACKING_PAUSED,false), (HomeLocationStore.read(context)?.gated == true || prefs.shiftAt(Instant.now())!=null),
         DriveTracking.status.value in listOf(TrackingStatus.Ready,TrackingStatus.Waiting),
         MainActivity.visible,context.hasGms(),context.hasPreciseLocation(),context.isLocationEnabled(),context.trackingCanNotify(),
         context.hasActivityPermission(),context.hasBackgroundLocation(),age)
@@ -51,11 +51,6 @@ internal object TrackingStarter {
         ScheduleReminder.sync(context)
     }
 
-    fun suspendForDev(context: Context) {
-        stopCapture(context)
-        sync(context)
-    }
-
     fun pause(context: Context) {
         context.getSharedPreferences("work",Context.MODE_PRIVATE).edit().putBoolean(TRACKING_PAUSED,true).apply()
         stopCapture(context)
@@ -68,7 +63,7 @@ internal object TrackingStarter {
         startVisible(context)
     }
 
-    private fun stopCapture(context: Context) {
+    internal fun stopCapture(context: Context) {
         TripStore.epoch.incrementAndGet()
         clearFallback(context)
         context.stopService(Intent(context,DriveTracking::class.java))
@@ -78,10 +73,13 @@ internal object TrackingStarter {
     @SuppressLint("MissingPermission")
     fun sync(context: Context) {
         val prefs=context.getSharedPreferences("work",Context.MODE_PRIVATE)
-        if (!prefs.trackingAllowed() || DevSimulation.state.value.enabled) clearFallback(context)
+        HomeGeofencing.sync(context)
+        if (DriveTracking.status.value in listOf(TrackingStatus.Ready,TrackingStatus.Waiting) &&
+            (!prefs.trackingAllowed() || !context.hasPreciseLocation() || !context.isLocationEnabled() || !context.trackingCanNotify())) stopCapture(context)
+        if (!prefs.trackingAllowed()) clearFallback(context)
         if (!context.hasGms()) return
         val client=ActivityRecognition.getClient(context)
-        val enabled=prefs.trackingAllowed() && !DevSimulation.state.value.enabled && context.hasActivityPermission()
+        val enabled=prefs.trackingAllowed() && prefs.getBoolean("onboarded_v3", false) && context.hasActivityPermission()
         try {
             if (!enabled) { client.removeActivityTransitionUpdates(pending(context)); return }
             val transition=ActivityTransition.Builder().setActivityType(DetectedActivity.IN_VEHICLE)
@@ -120,8 +118,8 @@ internal object TrackingStarter {
         if (manager.getNotificationChannel(FALLBACK)?.importance==NotificationManager.IMPORTANCE_NONE) return
         val token=java.util.UUID.randomUUID().toString()
         val prefs=context.getSharedPreferences("work",Context.MODE_PRIVATE)
-        val shift=prefs.shiftAt(Instant.now()) ?: return
-        prefs.edit().putString(TOKEN,token).putLong(SHIFT,shift.start.toEpochMilli()).apply()
+        val shift=prefs.shiftAt(Instant.now())
+        prefs.edit().putString(TOKEN,token).putLong(SHIFT,shift?.start?.toEpochMilli() ?: 0L).apply()
         val open=PendingIntent.getActivity(context,74,Intent(context,MainActivity::class.java).setAction(OPEN)
             .putExtra(TOKEN,token).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         try { manager.notify(74,Notification.Builder(context,FALLBACK).setSmallIcon(R.drawable.sahaya_notification)
@@ -135,8 +133,8 @@ internal object TrackingStarter {
         if (intent?.action!=OPEN || !MainActivity.visible) return false
         val prefs=context.getSharedPreferences("work",Context.MODE_PRIVATE)
         val token=intent.getStringExtra(TOKEN) ?: return false
-        val shift=prefs.shiftAt(Instant.now()) ?: return false
-        if (!prefs.trackingAllowed() || prefs.getString(TOKEN,null)!=token || prefs.getLong(SHIFT,0)!=shift.start.toEpochMilli()) return false
+        val shift=prefs.shiftAt(Instant.now())
+        if (!prefs.trackingAllowed() || prefs.getString(TOKEN,null)!=token || prefs.getLong(SHIFT,0)!=(shift?.start?.toEpochMilli() ?: 0L)) return false
         clearFallback(context)
         startVisible(context)
         return true

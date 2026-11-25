@@ -71,6 +71,7 @@ internal class ScheduleReminder: BroadcastReceiver() {
         }
     }
     override fun onReceive(context: Context,intent: Intent) {
+        if (intent.action==Intent.ACTION_BOOT_COMPLETED) HomeGeofencing.invalidate(context)
         val pending=goAsync()
         executor.execute {
             try {

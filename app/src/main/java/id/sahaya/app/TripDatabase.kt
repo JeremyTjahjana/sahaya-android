@@ -28,6 +28,8 @@ internal abstract class TripDao {
     @Upsert abstract suspend fun putFatigueSnapshot(row: FatigueSnapshotRow)
     @Query("SELECT * FROM fatigue_intervals WHERE endWall > :from AND startWall < :to ORDER BY startWall")
     abstract suspend fun fatigueIntervals(from: Long, to: Long): List<FatigueCaptureInterval>
+    @Query("SELECT * FROM fatigue_intervals WHERE endWall > :from AND startWall < :to ORDER BY startWall")
+    abstract fun watchRideIntervals(from: Long, to: Long): kotlinx.coroutines.flow.Flow<List<FatigueCaptureInterval>>
     @Query("SELECT * FROM fatigue_breaks WHERE endWall > :from AND startWall < :to ORDER BY startWall")
     abstract suspend fun fatigueBreaks(from: Long, to: Long): List<FatigueBreakRow>
     @Query("SELECT * FROM fatigue_snapshots WHERE atWall >= :from AND atWall < :to ORDER BY atWall")

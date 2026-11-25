@@ -79,12 +79,7 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
     }
 
     if (!local && !consent) {
-        var ask by remember { mutableStateOf(false) }
-        TextButton(onClick={ ask=true }) { Txt("Izinkan pencarian Google", 13, true) }
-        if (ask) AlertDialog(onDismissRequest={ask=false}, title={Txt("Tempat terdekat",18,true)},
-            text={Txt("Google menerima lokasi yang dibulatkan untuk mencari tempat. Rute kerja tidak dikirim.")},
-            confirmButton={TextButton(onClick={ask=false; setConsent(true)}) { Txt("Izinkan",13,true) }},
-            dismissButton={TextButton(onClick={ask=false}) { Txt("Batal",13) }})
+        Txt("Pencarian Google nonaktif. Ubah pilihan di Pengaturan → Izin & Privasi.", 13)
     }
     if (!local && consent && results.any { it.google != null }) GoogleMapsCredit()
     if (!local && consent && results.isEmpty() && state.status.label.isNotEmpty()) {
@@ -99,7 +94,7 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
     cards.forEach { result -> key(result.place.id) {
         val entry = if (result.google == null) extras.recordFor(result.place) else null
         val picture by produceState<Bitmap?>(null, entry) { value = entry?.let { extras.photoFor(it) } }
-        val metadata = result.google?.photo?.takeIf { !local && consent && state.googleAvailable }
+        val metadata = result.google?.photo?.takeIf { !local && consent && state.googleAvailable && context.hasMapLocationPermission() }
         var visible by remember { mutableStateOf(false) }
         var googlePicture by remember(metadata) { mutableStateOf<Bitmap?>(null) }
         val latestMetadata by rememberUpdatedState(metadata)

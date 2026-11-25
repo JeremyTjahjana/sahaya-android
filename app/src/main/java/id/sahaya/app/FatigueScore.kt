@@ -82,9 +82,36 @@ internal fun fatigueRecentLoad(
         .filter { it.confirmedAt <= window.end && it.span.end <= window.end }
         .distinctBy { it.id }.mapNotNull { it.span.intersect(window)?.let { s -> s to true } }.toList()
     return events.sortedBy { it.first.end }.fold(0.0) { load, (span, rest) ->
-        if (rest) load * 0.5.pow(span.minutes / 30.0) else (load + span.minutes).coerceAtMost(120.0)
+        if (rest) fatigueRestCredit(load, span.minutes) else fatigueAddRideLoad(load, span.minutes)
     }
 }
+internal fun fatigueAddRideLoad(load: Double, rideMinutes: Double) = (load + rideMinutes).coerceAtMost(120.0)
+internal fun fatigueRestCredit(load: Double, restMinutes: Double) = load * 0.5.pow(restMinutes / 30.0)
+internal fun fatigueExcessHeat(celsius: Double, rh: Double) = max(fatigueHeatIndexC(celsius, rh) - 32.0, 0.0)
+
+internal fun fatigueResultFromFeatures(
+    at: Instant,
+    sleepMinutes: Double?,
+    awakeMinutes: Double?,
+    clockPoints: Double,
+    rideMinutes: Double?,
+    recentLoadMinutes: Double?,
+    degreeHours: Double?,
+    hotMinutes: Double?
+): FatigueResult = FatigueResult(at, FatigueParts(
+    sleepMinutes?.let { 30.0 * clip((7.0 - it / 60.0) / 3.0) },
+    awakeMinutes?.let { 25.0 * clip((it / 60.0 - 12.0) / 8.0) },
+    clockPoints,
+    rideMinutes?.let { 12.0 * clip(it / 360.0) },
+    recentLoadMinutes?.let { 8.0 * clip(it / 120.0) },
+    degreeHours?.let { 10.0 * clip(it / 12.0) }
+), sleepMinutes, awakeMinutes, rideMinutes, hotMinutes, recentLoadMinutes, buildSet {
+    if (sleepMinutes == null) add(FatigueMissing.SLEEP)
+    if (awakeMinutes == null) add(FatigueMissing.WAKE)
+    if (rideMinutes == null) add(FatigueMissing.RIDES)
+    if (degreeHours == null && rideMinutes != null) add(FatigueMissing.WEATHER)
+})
+
 internal fun fatigueScore(input: FatigueInput): FatigueResult {
     val at = input.at
     val window = FatigueSpan(at.minus(Duration.ofHours(24)), at)
@@ -101,24 +128,15 @@ internal fun fatigueScore(input: FatigueInput): FatigueResult {
     var degreeHours = 0.0
     if (!overlaps) for (ride in rides.orEmpty()) for (slot in cw) {
         val intersection = ride.intersect(slot.span) ?: continue
-        val heat = max(fatigueHeatIndexC(slot.celsius, slot.rh) - 32.0, 0.0)
+        val heat = fatigueExcessHeat(slot.celsius, slot.rh)
         covered += intersection.minutes
         degreeHours += intersection.minutes / 60.0 * heat
         if (heat > 0.0) hot += intersection.minutes
     }
     val heatKnown = rideMinutes != null && (rideMinutes == 0.0 ||
         (!overlaps && kotlin.math.abs(covered - rideMinutes) < 0.000001))
-    return FatigueResult(at, FatigueParts(
-        sleep?.let { 30.0 * clip((7.0 - it / 60.0) / 3.0) },
-        awake?.let { 25.0 * clip((it / 60.0 - 12.0) / 8.0) },
-        fatigueClockPoints(at.atZone(FATIGUE_WIB).hour),
-        rideMinutes?.let { 12.0 * clip(it / 360.0) },
-        recent?.let { 8.0 * clip(it / 120.0) },
-        if (heatKnown) 10.0 * clip(degreeHours / 12.0) else null
-    ), sleep, awake, rideMinutes, hot.takeIf { heatKnown }, recent, buildSet {
-        if (sleep == null) add(FatigueMissing.SLEEP)
-        if (awake == null) add(FatigueMissing.WAKE)
-        if (rides == null) add(FatigueMissing.RIDES)
-        if (!heatKnown && rides != null) add(FatigueMissing.WEATHER)
-    })
+    return fatigueResultFromFeatures(
+        at, sleep, awake, fatigueClockPoints(at.atZone(FATIGUE_WIB).hour), rideMinutes, recent,
+        degreeHours.takeIf { heatKnown }, hot.takeIf { heatKnown }
+    )
 }

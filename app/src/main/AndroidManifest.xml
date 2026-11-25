@@ -15,6 +15,7 @@
   <application android:label="Sahaya" android:allowBackup="false" android:usesCleartextTraffic="${AUTH_QA_CLEARTEXT}" android:fullBackupContent="@xml/trip_backup_rules" android:dataExtractionRules="@xml/trip_data_extraction_rules" android:icon="@drawable/sahaya_mark" android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <meta-data android:name="com.google.android.geo.API_KEY" android:value="${MAPS_API_KEY}"/>
     <service android:name=".DriveTracking" android:exported="false" android:foregroundServiceType="location"/>
+    <receiver android:name=".HomeTransitionReceiver" android:exported="false"/>
     <receiver android:name=".VehicleTransitionReceiver" android:exported="false"/>
     <receiver android:name=".StopDismissReceiver" android:exported="false"/>
     <receiver android:name=".ScheduleReminder" android:exported="false">

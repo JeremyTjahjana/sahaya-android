@@ -19,15 +19,10 @@ internal fun SahayaGoogleMap(
     resetRequest: Int, onLoaded: () -> Unit, onError: () -> Unit,
     places: List<PlaceDistance>, onPlaceClick: (PlaceDistance) -> Unit,
     modifier: Modifier = Modifier, location: Location? = null, locateRequest: Int = 0,
-    preview: Boolean = false, simulatedPosition: Pair<Double, Double>? = null,
+    preview: Boolean = false,
     lines: List<List<Pair<Double, Double>>> = emptyList(),
     routeMarker: Pair<Double, Double>? = null
 ) {
-    if (simulatedPosition != null) {
-        SimulationMap(simulatedPosition, places, onPlaceClick, modifier)
-        LaunchedEffect(Unit) { onLoaded() }
-        return
-    }
     val context = LocalContext.current
     val ready = remember(context) { context.googleMapsReady() }
     if (!ready) {

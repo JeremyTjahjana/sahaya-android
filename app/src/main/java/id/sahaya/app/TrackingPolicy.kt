@@ -7,7 +7,7 @@ internal const val TRACKING_PAUSED = "tracking_paused"
 
 internal fun recordingSelected(enabled: Boolean, paused: Boolean) = enabled && !paused
 
-internal enum class StartOrigin { VehicleEvent, Visible }
+internal enum class StartOrigin { VehicleEvent, HomeEvent, Visible }
 internal enum class StartDecision { Blocked, AskForTap, Start }
 internal data class StartFacts(
     val origin: StartOrigin,
@@ -33,6 +33,10 @@ internal fun trackingStart(f: StartFacts): StartDecision {
                 StartDecision.Blocked
             else if (!f.backgroundLocation) StartDecision.AskForTap
             else StartDecision.Start
+        }
+        StartOrigin.HomeEvent -> {
+            if (f.eventAgeMs?.let { it in 0L..HOME_EVENT_MAX_AGE_MS } != true) StartDecision.Blocked
+            else if (!f.backgroundLocation) StartDecision.AskForTap else StartDecision.Start
         }
         StartOrigin.Visible -> if (f.activityVisible) StartDecision.Start else StartDecision.Blocked
     }

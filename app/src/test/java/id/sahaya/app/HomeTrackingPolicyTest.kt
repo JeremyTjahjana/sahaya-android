@@ -1,0 +1,84 @@
+package id.sahaya.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class HomeTrackingPolicyTest {
+    private val distance: (TripFix, TripFix) -> Double = { a, b -> kotlin.math.abs(a.lon - b.lon) * 1000 }
+    private fun fix(t: Long, meters: Double, accuracy: Float = 5f) =
+        TripFix(t, t, 0.0, meters / 1000, accuracy, "2026-11-25")
+    private fun step(state: HomeGateState, t: Long, meters: Double, accuracy: Float = 5f) =
+        homeGateStep(state, fix(t, meters, accuracy), t, meters, distance)
+
+    @Test fun conservativeBoundaryAndTwoOutsideFixes() {
+        var state = HomeGateState()
+        listOf(80.0, 80.0, 99.0, 101.0, 120.0, 101.0, 120.0).forEachIndexed { i, meters ->
+            val result = step(state, i * 10_000L, meters)
+            assertFalse(result.record)
+            state = result.next
+        }
+        assertTrue(step(state, 70_000, 150.0).record)
+    }
+
+    @Test fun twoOutsideFixesSeedOnlyTheSecondPoint() {
+        val first = step(HomeGateState(), 10_000, 120.0)
+        val second = step(first.next, 20_000, 150.0)
+        assertFalse(first.record)
+        assertTrue(second.record)
+        val seed = captureStep(CaptureState(), fix(20_000, 150.0), 20_000, true, distance)
+        assertNotNull(seed.point)
+        assertNull(seed.accepted)
+        val stationary = captureStep(seed.next, fix(30_000, 150.0), 30_000, true, distance)
+        assertEquals(false, stationary.accepted?.moving)
+        assertEquals(0L, stationary.next.movingMs)
+    }
+
+    @Test fun arrivalCutsAtFirstInsideAndAllowsSecondDeparture() {
+        val outside = step(step(HomeGateState(), 0, 130.0).next, 10_000, 130.0)
+        val firstInside = step(outside.next, 20_000, 80.0)
+        val secondInside = step(firstInside.next, 30_000, 75.0)
+        assertFalse(firstInside.record)
+        assertFalse(firstInside.arrived)
+        assertTrue(secondInside.arrived)
+        assertFalse(secondInside.record)
+        val firstExit = step(secondInside.next, 40_000, 140.0)
+        assertFalse(firstExit.record)
+        assertTrue(step(firstExit.next, 50_000, 170.0).record)
+    }
+
+    @Test fun invalidStaleOutOfOrderAndOutlierBreakCandidate() {
+        val first = step(HomeGateState(), 10_000, 120.0)
+        val invalid = listOf(null, fix(20_000, 140.0, 41f), fix(10_000, 140.0),
+            fix(20_000, 800.0), fix(55_001, 140.0))
+        invalid.forEach { candidate ->
+            val now = if (candidate?.elapsed == 55_001L) 85_002L else 20_000L
+            val result = homeGateStep(first.next, candidate, now, 140.0, distance)
+            assertFalse(result.record)
+            assertFalse(step(result.next, 90_000, 150.0).record)
+        }
+    }
+
+    @Test fun elapsedGapNeedsTwoNewFixesWithoutReconnecting() {
+        val outside = step(step(HomeGateState(), 0, 130.0).next, 10_000, 130.0)
+        val afterGap = step(outside.next, 60_000, 170.0)
+        assertFalse(afterGap.record)
+        assertTrue(step(afterGap.next, 70_000, 190.0).record)
+    }
+    @Test fun eventMustBeFreshOrderedAndFromCurrentRegistration() {
+        assertTrue(freshHomeEvent(20_000, 10_000, 15_000, 30_000))
+        assertFalse(freshHomeEvent(20_000, 21_000, 0, 30_000))
+        assertFalse(freshHomeEvent(20_000, 10_000, 20_000, 30_000))
+        assertFalse(freshHomeEvent(20_000, 10_000, 0, 19_999))
+        assertFalse(freshHomeEvent(20_000, 10_000, 0, 320_001))
+    }
+    @Test fun homeEventNeverSkipsAndroidStartPrerequisites() {
+        val facts = StartFacts(StartOrigin.HomeEvent, true, false, false, false, false,
+            true, true, true, true, false, true, 1000)
+        assertEquals(StartDecision.Start, trackingStart(facts))
+        assertEquals(StartDecision.Blocked, trackingStart(facts.copy(enabled=false)))
+        assertEquals(StartDecision.Blocked, trackingStart(facts.copy(paused=true)))
+        assertEquals(StartDecision.Blocked, trackingStart(facts.copy(precise=false)))
+        assertEquals(StartDecision.AskForTap, trackingStart(facts.copy(backgroundLocation=false)))
+        assertEquals(StartDecision.Blocked, trackingStart(facts.copy(eventAgeMs=HOME_EVENT_MAX_AGE_MS+1)))
+    }
+}

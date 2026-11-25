@@ -31,6 +31,8 @@ internal class DriveTracking : Service() {
         const val PAUSE="id.sahaya.app.PAUSE_DRIVE_TRACKING"
         const val FOREGROUND="foreground_tap"
         const val AUTO="vehicle_event"
+        const val HOME="home_event"
+        val homeSide=MutableStateFlow(HomeSide.Unknown)
     }
     private val prefs by lazy { getSharedPreferences("work",MODE_PRIVATE) }
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
@@ -45,6 +47,9 @@ internal class DriveTracking : Service() {
     private var bucket: TrackingBucket?=null
     private var generation=""
     private var state=CaptureState()
+    private var homeGate=HomeGateState()
+    private var recordingAway=false
+    private var homeRevision=""
     private val stopWindow=StopWindow()
     private var timer: Job?=null
     private val callback=object: LocationCallback() {
@@ -70,10 +75,10 @@ internal class DriveTracking : Service() {
             PAUSE -> { accepting=false; TrackingStarter.pause(this); return START_NOT_STICKY }
         }
         if (opening || accepting) return START_NOT_STICKY
-        if (intent==null || (intent.action!=FOREGROUND && intent.action!=AUTO)) { stopSelf(startId); return START_NOT_STICKY }
-        val auto=intent.action==AUTO
+        if (intent==null || (intent.action!=FOREGROUND && intent.action!=AUTO && intent.action!=HOME)) { stopSelf(startId); return START_NOT_STICKY }
+        val auto=intent.action==AUTO || intent.action==HOME
         val at=intent.getLongExtra("event_elapsed",-1L)
-        val facts=trackingFacts(this,if (auto) StartOrigin.VehicleEvent else StartOrigin.Visible,
+        val facts=trackingFacts(this,if (intent.action==HOME) StartOrigin.HomeEvent else if (auto) StartOrigin.VehicleEvent else StartOrigin.Visible,
             if (auto && at>=0) SystemClock.elapsedRealtime()-at else null)
         val decision=trackingStart(facts)
         if (decision!=StartDecision.Start || intent.getLongExtra("epoch",-1L)!=TripStore.epoch.get()) {
@@ -90,6 +95,7 @@ internal class DriveTracking : Service() {
         }
         TrackingStarter.clearFallback(this)
         startEpoch=TripStore.epoch.get()
+        homeRevision=HomeLocationStore.revision(this)
         status.value=TrackingStatus.Waiting
         opening=true
         commands.trySend { open(auto) }
@@ -97,12 +103,11 @@ internal class DriveTracking : Service() {
     }
     @SuppressLint("MissingPermission")
     private suspend fun open(auto: Boolean) {
-        if (!eligible() || (auto && (!hasBackgroundLocation() || !hasActivityPermission()))) {
+        if (!eligible() || (auto && !hasBackgroundLocation())) {
             finish(TrackingStatus.Error)
             if (auto) TrackingStarter.fallback(this)
             return
         }
-        if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
         accepting=true; opening=false
         val fused=LocationServices.getFusedLocationProviderClient(this)
         client=fused
@@ -119,12 +124,16 @@ internal class DriveTracking : Service() {
         timer=scope.launch {
             while (isActive) {
                 delay(5_000)
-                commands.send { if (accepting && !ensureBucket(Instant.now())) finish(TrackingStatus.Error) }
+                commands.send {
+                    if (accepting && (!eligible() || (!recordingAway && HomeLocationStore.read(this@DriveTracking)?.gated == true && !MainActivity.visible &&
+                        (!hasBackgroundLocation() || SystemClock.elapsedRealtime()-startedElapsed > 30_000))))
+                        finish(TrackingStatus.Off)
+                }
             }
         }
     }
     private fun eligible(): Boolean = !destroyed && startEpoch==TripStore.epoch.get() && prefs.trackingAllowed() &&
-        !DevSimulation.state.value.enabled && hasPreciseLocation() && trackingCanNotify() && isLocationEnabled() &&
+        prefs.getBoolean("onboarded_v3", false) && homeRevision==HomeLocationStore.revision(this) && hasPreciseLocation() && trackingCanNotify() && isLocationEnabled() &&
         wallClockStable(startedWall,startedElapsed,System.currentTimeMillis(),SystemClock.elapsedRealtime())
 
     private suspend fun ensureBucket(now: Instant): Boolean {
@@ -155,23 +164,42 @@ internal class DriveTracking : Service() {
         return eligible()
     }
     private suspend fun capture(location: Location) {
-        if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
-        val current=bucket ?: return
+        if (!eligible()) return finish(TrackingStatus.Off)
+        val current=bucket
         val nowElapsed=SystemClock.elapsedRealtime()
         val elapsed=location.elapsedRealtimeNanos/1_000_000
         if (kotlin.math.abs((System.currentTimeMillis()-location.time)-(nowElapsed-elapsed))>120_000) return finish(TrackingStatus.Error)
         val at=Instant.ofEpochMilli(location.time)
         @Suppress("DEPRECATION")
         val valid=!location.isFromMockProvider && location.hasAccuracy() && elapsed>=startedElapsed &&
-            trackingBucket(at,prefs.shiftAt(at),current)==current
+            (current == null || trackingBucket(at,prefs.shiftAt(at),current)==current)
         val fix=if (valid) TripFix(location.time,elapsed,location.latitude,location.longitude,location.accuracy,
             at.atZone(TRIP_ZONE).toLocalDate().toString()) else null
-        val next=captureStep(state,fix,nowElapsed,true) { a,b ->
-            val distance=FloatArray(1); Location.distanceBetween(a.lat,a.lon,b.lat,b.lon,distance); distance[0].toDouble()
+        val distance: (TripFix, TripFix) -> Double = { a,b ->
+            val meters=FloatArray(1); Location.distanceBetween(a.lat,a.lon,b.lat,b.lon,meters); meters[0].toDouble()
         }
+        val home = HomeLocationStore.read(this)
+        if (home?.gated == true) {
+            val meters=FloatArray(1)
+            if (fix != null) Location.distanceBetween(home.latitude!!,home.longitude!!,fix.lat,fix.lon,meters)
+            val gate=homeGateStep(homeGate,fix,nowElapsed,meters[0].toDouble(),distance)
+            homeGate=gate.next; homeSide.value=gate.next.side
+            if (!gate.record) {
+                state=state.copy(last=null,written=null,breakBeforeNext=true)
+                stopWindow.reset()
+                if (gate.next.side==HomeSide.Inside) recordingAway=false
+                status.value=TrackingStatus.Waiting
+                if (gate.next.side==HomeSide.Inside && HomeGeofencing.registered(this)) finish(TrackingStatus.Off)
+                return
+            }
+            recordingAway=true
+        }
+        if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
+        val activeBucket=bucket ?: return
+        val next=captureStep(state,fix,nowElapsed,true,distance)
         val stored=TripStore.lock.withLock {
             val dao=TripStore.ready(this)
-            eligible() && dao.applyCapture(current.id,generation,next)
+            eligible() && dao.applyCapture(activeBucket.id,generation,next)
         }
         if (!stored || !eligible()) return finish(TrackingStatus.Off)
         val moved=next.next.movingMs>state.movingMs
@@ -221,8 +249,8 @@ internal class DriveTracking : Service() {
     private fun notification(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Catat rute lokal",NotificationManager.IMPORTANCE_LOW))
         fun action(label: String, action: String)=Notification.Action.Builder(null,label,PendingIntent.getService(this,action.hashCode(),Intent(this,DriveTracking::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
-        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.sahaya_notification).setContentTitle("SAHAYA mencatat rute di HP")
-            .setContentText("Pelacakan GPS aktif · Riwayat 7 hari WIB").setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.sahaya_notification).setContentTitle("SAHAYA · Pencatatan otomatis")
+            .setContentText("GPS memantau · Rute tersimpan di HP selama 7 hari WIB").setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(sahayaPendingIntent(this,71)).addAction(action("Nonaktifkan",STOP)).build()
     }
 }

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
@@ -119,10 +120,19 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         visible=true
+        val work=getSharedPreferences("work", MODE_PRIVATE)
+        if (work.getBoolean("fatigue_example_location_seen",false) && !hasMapLocationPermission())
+            work.edit().putBoolean("fatigue_example_retired",true).apply()
+        if (hasMapLocationPermission()) work.edit().putBoolean("fatigue_example_location_seen",true).apply()
+        TripStore.scope.launch {
+            val sleep=work.getBoolean(FATIGUE_SLEEP_OPT_IN,false) && fatigueCanReadSleep(this@MainActivity)
+            if (work.getBoolean("fatigue_example_sleep_seen",false) && !sleep) work.edit().putBoolean("fatigue_example_retired",true).apply()
+            if (sleep) work.edit().putBoolean("fatigue_example_sleep_seen",true).apply()
+        }
         TrackingStarter.sync(this)
         TrackingStarter.startVisible(this)
         ScheduleReminder.sync(this)
-        if (!DevSimulation.state.value.enabled && getSharedPreferences("work", MODE_PRIVATE).trackingAllowed()) TripStore.scope.launch { runCatching { TripNotices.restore(this@MainActivity) } }
+        if (getSharedPreferences("work", MODE_PRIVATE).trackingAllowed()) TripStore.scope.launch { runCatching { TripNotices.restore(this@MainActivity) } }
         if (intent?.action==TrackingStarter.OPEN) { TrackingStarter.handleTap(this,intent); intent.action=null }
         ReminderEvents.setForeground(this, true)
     }
@@ -134,7 +144,6 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action==TrackingStarter.OPEN && visible) { TrackingStarter.handleTap(this,intent); intent.action=null }
-        DevSimulation.handleTap(this,intent)
         if (intent.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
         openStopContribution(intent)
@@ -144,7 +153,6 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(0xFFF4F7F4.toInt(), 0xFFF4F7F4.toInt()), navigationBarStyle = SystemBarStyle.light(0xFFFFFFFF.toInt(), 0xFFF4F7F4.toInt()))
         val prefs = getSharedPreferences("work", MODE_PRIVATE)
         ScheduleReminder.sync(this)
-        DevSimulation.handleTap(this,intent)
         if (intent?.action==ScheduleReminder.OPEN_PREP) { prepOpen=true; reminderOpen++ }
         if (ReminderEvents.handleTap(this, intent)) reminderOpen++
         openStopContribution(intent)
@@ -159,7 +167,7 @@ internal fun SharedPreferences.profile() = ProfileDraft(
     name = getString("name", "").orEmpty(), age = getInt("age", -1), apps = getInt("apps", 0),
     tenure = getInt("tenure", -1), area = getString("area", "Kota Bogor").orEmpty(),
     days = getString("days", "1,2,3,4,5").orEmpty().split(',').mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 1..7 } }
-        .fold(0) { mask, n -> mask or (1 shl (n - 1)) }.takeIf { it > 0 } ?: 31,
+        .fold(0) { mask, n -> mask or (1 shl (n - 1)) },
     start = getString("start", "07:00").orEmpty(), end = getString("end", "17:00").orEmpty()
 )
 private fun SharedPreferences.save(p: ProfileDraft) {
@@ -174,13 +182,12 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val accountUser = rememberAccountUser(account)
     var login by rememberSaveable { mutableStateOf(false) }
     var manageAccount by rememberSaveable { mutableStateOf(false) }
-    var introLogin by rememberSaveable { mutableStateOf(!prefs.getBoolean("onboarded_v3", false) && !prefs.getBoolean("account_intro_seen", false)) }
 
     var profile by remember { mutableStateOf(prefs.profile()) }
     var draft by rememberSaveable(stateSaver = listSaver<ProfileDraft, Any>(
         save = { listOf(it.name, it.age, it.apps, it.tenure, it.area, it.days, it.start, it.end) },
         restore = { ProfileDraft(it[0] as String, it[1] as Int, it[2] as Int, it[3] as Int, it[4] as String, it[5] as Int, it[6] as String, it[7] as String) }
-    )) { mutableStateOf(profile) }
+    )) { mutableStateOf(if (prefs.getBoolean("onboarded_v3", false)) profile else profile.copy(days = 0, start = "", end = "")) }
     var stage by rememberSaveable { mutableIntStateOf(if (prefs.getBoolean("onboarded_v3", false)) -1 else 0) }
     var splash by rememberSaveable { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -190,17 +197,15 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     LaunchedEffect(accountUser?.uid) {
         if (accountUser == null) manageAccount = false
     }
-    val showingIntro = introLogin && accountUser == null && stage >= 0
-    if (account != null && (login || showingIntro)) {
-        AccountLogin(account, initial = showingIntro) {
+    if (account != null && login) {
+        AccountLogin(account, initial = false) {
             prefs.edit().putBoolean("account_intro_seen", true).apply()
-            introLogin = false
             login = false
         }
         return
     }
     LaunchedEffect(reminderOpen) { if (reminderOpen > 0) { tab = 0; editor = -1 } }
-    val finish = { prefs.save(draft); ScheduleReminder.sync(context); profile = prefs.profile(); stage = -1; editor = -1; areaEdit = false }
+    val finish = { prefs.save(draft); ScheduleReminder.sync(context); profile = prefs.profile(); stage = -1; editor = -1; areaEdit = false; TrackingStarter.startVisible(context) }
     LaunchedEffect(Unit) { if (splash) { delay(650); splash = false } }
     BackHandler(!splash && (stage > 0 || editor >= 0 || tab != 0)) {
         if (editor >= 0) { editor = -1; draft = profile; areaEdit = false }
@@ -210,7 +215,15 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         when {
             splash -> Splash()
-            stage >= 0 || editor >= 0 -> {
+            stage >= 0 -> RedesignedOnboarding(stage, draft, { draft = it }, {
+                prefs.edit().putBoolean(TRACKING_ENABLED, true).putBoolean("places_consent", true).remove(TRACKING_PAUSED).apply()
+            }, { if (stage > 0) stage-- }, { stage++ }, { home ->
+                HomeLocationStore.save(context, home)
+                prefs.edit().remove(TRACKING_PAUSED).apply()
+                if (!prefs.contains("fatigue_example_day")) prefs.edit().putString("fatigue_example_day", java.time.LocalDate.now(FATIGUE_WIB).toString()).apply()
+                finish()
+            })
+            editor >= 0 -> {
                 val i = if (editor >= 0) editor else stage
                 key(i, editor >= 0) {
                     Onboarding(i, draft, { draft = it }, areaEdit, { areaEdit = it }, editor >= 0,
@@ -335,15 +348,30 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val context = LocalContext.current
     val extras = rememberPlaceExtras()
     val community = rememberRestCommunity()
-    val sim by DevSimulation.state.collectAsState()
     var fatigueRefresh by remember { mutableIntStateOf(0) }
     var fatiguePanel by remember { mutableStateOf(false) }
     var fatigueDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var performanceDate by remember { mutableStateOf<String?>(null) }
-    val fatigue = rememberFatigueLive(fatigueRefresh, !sim.enabled && !BuildConfig.FATIGUE_QA)
+    val liveFatigue = rememberFatigueLive(fatigueRefresh, true)
+    var today by remember { mutableStateOf(java.time.LocalDate.now(FATIGUE_WIB)) }
+    LaunchedEffect(Unit) { while (true) { today = java.time.LocalDate.now(FATIGUE_WIB); delay(15_000) } }
+    val qa = fatigueQaResult(today)
+    val sample = if (!BuildConfig.FATIGUE_QA) firstDayExample(prefs, today, liveFatigue.result) else null
+    val projected = qa ?: sample
+    val fatigue = if (projected != null) liveFatigue.copy(result=projected, breaks=emptyList(), candidate=null, snapshots=emptyList()) else liveFatigue
+    val summaryDay = fatigueDate ?: today
+    val summaryStart = summaryDay.atStartOfDay(FATIGUE_WIB).toInstant().toEpochMilli()
+    val summaryEnd = summaryDay.plusDays(1).atStartOfDay(FATIGUE_WIB).toInstant().toEpochMilli()
+    val dao = remember { TripDatabase.open(context).trips() }
+    val summaryIntervals by remember(summaryDay) { dao.watchRideIntervals(summaryStart, summaryEnd).catch { emit(emptyList()) } }.collectAsState(emptyList())
+    val savedSummary by produceState(emptyList<FatigueSnapshotRow>(), summaryDay, fatigueRefresh) {
+        value = try { dao.fatigueSnapshots(summaryStart, summaryEnd) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { emptyList() }
+    }
     BackHandler(fatigueDate != null) { fatigueDate = null }
     if (fatiguePanel) FatigueDetailSheet(fatigue.result, fatigue.breaks,
-        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, extra = {
+        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, example = sample != null, extra = {
             if (fatigue.result.rideMinutes == null && (fatigue.recordedMinutes ?: 0.0) > 0) Txt("Tercatat sebagian · ${fatigue.recordedMinutes?.toInt()} menit bergerak")
             FatigueConfirmBreak(fatigue) { fatigueRefresh++ }
         })
@@ -357,7 +385,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
     var locationRequest by rememberSaveable { mutableIntStateOf(0) }
     var permissionDenied by remember { mutableStateOf(false) }
-    val wantsLocation = !sim.enabled && tab in 0..3
+    val wantsLocation = tab in 0..3
     val position = rememberMapLocation(if (wantsLocation) locationRequest + 1 else 0)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permissionDenied = result.values.none { it }
@@ -378,36 +406,38 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val setPlacesConsent: (Boolean) -> Unit = { placesConsent=it; prefs.edit().putBoolean("places_consent",it).apply() }
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var foreground by remember { mutableStateOf(false) }
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle, prefs) {
+        val listener=SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> placesConsent=prefs.getBoolean("places_consent",false) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
         val observer=androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) foreground=true
             if (event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) foreground=false
         }
         lifecycle.addObserver(observer)
         foreground=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-        onDispose { lifecycle.removeObserver(observer); nearby.inputs(false,false,null) }
+        onDispose { lifecycle.removeObserver(observer); prefs.unregisterOnSharedPreferenceChangeListener(listener); nearby.inputs(false,false,null) }
     }
-    LaunchedEffect(foreground, placesConsent, position, sim.enabled, nearby.community, wantsLocation) {
-        nearby.inputs(foreground && wantsLocation && !nearby.community,placesConsent && !sim.enabled,position.location)
+    LaunchedEffect(foreground, placesConsent, position, nearby.community, wantsLocation) {
+        nearby.inputs(foreground && wantsLocation && !nearby.community,placesConsent,position.location)
     }
     var pilotRefresh by remember { mutableIntStateOf(0) }
     var showReview by remember { mutableStateOf(false) }
     var showDrafts by remember { mutableStateOf(false) }
     var shownPublic by remember { mutableStateOf<PublicRestPlace?>(null) }
-    val published by produceState(emptyList<PublicRestPlace>(), community, tab == 3, pilotRefresh, sim.enabled) {
-        if (community != null && tab == 3 && !sim.enabled)
+    val published by produceState(emptyList<PublicRestPlace>(), community, tab == 3, pilotRefresh) {
+        if (community != null && tab == 3)
             kotlinx.coroutines.withTimeoutOrNull(12_000) { conditionsResult { community.published() } }?.getOrNull()?.let { value = it }
     }
     val publicById = published.associateBy { it.payload.place(it.id).id }
     val shown=visiblePlaces(nearby,places?.getOrNull().orEmpty() + publicById.values.map { it.payload.place(it.id) },extras,
-        if (sim.enabled) sim.latitude else position.location?.latitude ?: BOGOR_LAT,
-        if (sim.enabled) sim.longitude else position.location?.longitude ?: BOGOR_LON,sim.enabled)
+        position.location?.latitude ?: BOGOR_LAT,
+        position.location?.longitude ?: BOGOR_LON,false)
     var selectedCommunity by remember { mutableStateOf<PlaceDistance?>(null) }
     var editingCommunity by remember { mutableStateOf<BogorPlace?>(null) }
     val selectPlace: (PlaceDistance)->Unit = { result ->
-        val publicPlace = publicById[result.place.id].takeUnless { sim.enabled }
+        val publicPlace = publicById[result.place.id]
         if (publicPlace != null) shownPublic = publicPlace
-        else if (result.google != null && !sim.enabled) nearby.openDetail(context as FragmentActivity,result.google.id)
+        else if (result.google != null) nearby.openDetail(context as FragmentActivity,result.google.id)
         else selectedCommunity=result
     }
     var refresh by remember { mutableIntStateOf(0) }
@@ -419,70 +449,71 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val fuelBusy = fuelDone != fuelRefresh
     val pulling = refresh > 0 && dashboardBusy
     val refreshAll: () -> Unit = {
-        if (!sim.enabled && !dashboardBusy && !fuelBusy) {
+        if (!dashboardBusy && !fuelBusy) {
             refresh++
             fuelRefresh++
             pilotRefresh++
             if (nearby.refresh()) locationRequest++
         }
     }
-    val weather by produceState<Result<BogorWeather>?>(null, refresh, sim.enabled) {
+    val weather by produceState<Result<BogorWeather>?>(null, refresh) {
         val request = refresh
-        value = if (sim.enabled) null else conditionsResult { loadBogorWeather(context, request > 0) }
+        value = conditionsResult { loadBogorWeather(context, request > 0) }
         weatherDone = request
     }
-    val air by produceState<Result<AirReading>?>(null, refresh, sim.enabled) {
+    val air by produceState<Result<AirReading>?>(null, refresh) {
         val request = refresh
-        value = if (sim.enabled) null else conditionsResult { loadAirReading() }
+        value = conditionsResult { loadAirReading() }
         airDone = request
     }
-    val fuel by produceState<Result<FuelPrices>?>(null, fuelRefresh, sim.enabled) {
+    val fuel by produceState<Result<FuelPrices>?>(null, fuelRefresh) {
         val request = fuelRefresh
-        val result = if (sim.enabled) null else conditionsResult { loadWestJavaFuelPrices() }
+        val result = conditionsResult { loadWestJavaFuelPrices() }
         value = if (result?.isFailure == true && value?.isSuccess == true) value else result
         if (request > 0 && result?.isFailure == true) onInfo("Harga BBM belum bisa diperbarui.")
         fuelDone = request
     }
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight()) {
         if (fatigueDate != null) Box(Modifier.weight(1f)) {
-            FatigueDailyScreen(fatigueDate!!, fatigue.result, recordedMinutes = fatigue.recordedMinutes, snapshots = fatigue.snapshots) { fatigueDate = null }
+            FatigueDailyScreen(fatigueDate!!, fatigue.result, recordedMinutes = fatigue.recordedMinutes,
+                snapshots = if (projected != null && summaryDay == today) emptyList() else savedSummary,
+                readings = emptyList(),
+                dayRideMinutes = recordedRideMillis(summaryIntervals, summaryStart, summaryEnd)?.div(60_000.0), example = sample != null && summaryDay == today) { fatigueDate = null }
         } else key(tab) {
             if (tab == 0 || tab == 1) DataRefresh(pulling, refreshAll, Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                     Gap(10)
                     if (tab == 0) {
-                        Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, sim, shown, selectPlace, fatigue.result) {
+                        Home(p, navigate, weather, air, fuel, position, performLocate, permissionDenied, shown, selectPlace, fatigue.result, sample != null) {
                             fatigueRefresh++; fatiguePanel = true
                         }
-                        HomePlaces(nearby, shown, extras, sim.enabled, placesConsent,
+                        HomePlaces(nearby, shown, extras, false, placesConsent,
                             { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, compact = true, photoRefresh = refresh)
-                    } else Conditions(weather, air, fuel, fuelBusy, !sim.enabled && !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
+                    } else Conditions(weather, air, fuel, fuelBusy, !dashboardBusy) { if (!fuelBusy) fuelRefresh++ }
                     Gap(12)
                 }
             } else Column(Modifier.fillMaxWidth().weight(1f).then(if (tab == 4) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = if (tab == 2) 0.dp else 20.dp)) {
                 if (tab != 2) Gap(10)
                 when (tab) {
                     2 -> Performance(prefs, onInfo, position.location, performanceDate,
-                        { performanceDate = it }, { fatigueRefresh++; fatigueDate = it })
-                    3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, sim, placesConsent,
+                        { performanceDate = it }, { fatigueRefresh++; fatigueDate = it }, fatigue.result, sample != null)
+                    3 -> Maps(position, performLocate, permissionDenied, nearby, shown, extras, placesConsent,
                         { setPlacesConsent(it); if (it && position.location == null) performLocate() }, selectPlace, refresh, pulling, refreshAll,
-                        onAdd = { contribution = if (sim.enabled) Triple(sim.latitude, sim.longitude, true)
-                            else position.location.let { Triple(it?.latitude ?: Double.NaN, it?.longitude ?: Double.NaN, false) } },
-                        onReview = if (community != null && !sim.enabled) ({ showReview = true }) else null,
-                        onDrafts = if (!sim.enabled && extras.records.any { it.isNew }) ({ showDrafts = true }) else null,
-                        publicMarkers = if (!sim.enabled && !nearby.community) nearPublished(publicById.values, position.location, nearby.category) else emptyList())
+                        onAdd = { contribution = position.location.let { Triple(it?.latitude ?: Double.NaN, it?.longitude ?: Double.NaN, false) } },
+                        onReview = if (community != null) ({ showReview = true }) else null,
+                        onDrafts = if (extras.records.any { it.isNew }) ({ showDrafts = true }) else null,
+                        publicMarkers = if (!nearby.community) nearPublished(publicById.values, position.location, nearby.category) else emptyList())
                     4 -> Settings(p, prefs, edit, onInfo, placesConsent, { setPlacesConsent(false) }, accountUser, onAccount)
                 }
                 if (tab != 2) Gap(12)
             }
         }
-        val restPlaces = if (sim.enabled) PlaceCategory.entries.flatMap { nearbyPlaces(demoPlaces, it, sim.latitude, sim.longitude).places }
-            else shown
+        val restPlaces = shown
         val recommendations = restPlaces.filter { it.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && it.meters <= 5_000 }.sortedBy { it.meters }.take(3)
         ReminderStrip(onPlaces = { nearby.restOnly=true; if (position.location==null) locationRequest++; nearby.restSuggestions(); navigate(3) },
             suggestions = recommendations, onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
-            onPause = { if (!sim.enabled) context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
-        if (tab == 0 && !sim.enabled) {
+            onPause = { context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
+        if (tab == 0) {
             val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }
             val rain = data?.upcoming?.take(1)?.firstOrNull { it.description.contains("hujan", true) }
             if (rain != null) Row(Modifier.fillMaxWidth().background(Color(0xFFFFE7CB)).clickable { navigate(1) }
@@ -509,15 +540,14 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         }
     }
     val known = shown.map { it.place } + extras.contributedPlaces() + publicById.values.map { it.payload.place(it.id) }
-    editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,sim.enabled,
+    editingCommunity?.let { place -> PlaceContributionDialog(extras,place,place.latitude,place.longitude,false,
         community = community, nearby = known, onExisting = { editingCommunity = it }) { editingCommunity=null } }
-    if (showReview && !sim.enabled && community != null) RestReviewDialog(community, { pilotRefresh++ }) { showReview = false }
-    if (showDrafts && !sim.enabled) RestDraftsDialog(extras.records.filter { it.isNew }, { showDrafts = false }) {
+    if (showReview && community != null) RestReviewDialog(community, { pilotRefresh++ }) { showReview = false }
+    if (showDrafts) RestDraftsDialog(extras.records.filter { it.isNew }, { showDrafts = false }) {
         showDrafts = false
         editingCommunity = it
     }
-    shownPublic?.let { if (!sim.enabled) RestPublishedDialog(it) { shownPublic = null } }
-    DevNoticePreview()
+    shownPublic?.let { RestPublishedDialog(it) { shownPublic = null } }
     contribution?.let { (lat, lon, simulated) ->
         PlaceContributionDialog(extras, null, lat, lon, simulated, community = community, nearby = known,
             onExisting = { contribution = null; editingCommunity = it }) { contribution = null }
@@ -527,29 +557,38 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 @Composable private fun Home(
     p: ProfileDraft, nav: (Int) -> Unit, weather: Result<BogorWeather>?, air: Result<AirReading>?, fuel: Result<FuelPrices>?,
     position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
-    sim: SimulationState, places: List<PlaceDistance>, selectPlace: (PlaceDistance) -> Unit,
-    fatigue: FatigueResult, openFatigue: () -> Unit
+    places: List<PlaceDistance>, selectPlace: (PlaceDistance) -> Unit,
+    fatigue: FatigueResult, example: Boolean, openFatigue: () -> Unit
 ) {
-    val simulated = sim.enabled
     val tracking by DriveTracking.status.collectAsState()
+    val homeSide by DriveTracking.homeSide.collectAsState()
+    val homeContext = LocalContext.current
+    val homePrefs = remember { homeContext.getSharedPreferences("work", android.content.Context.MODE_PRIVATE) }
+    var selected by remember { mutableStateOf(homePrefs.trackingAllowed()) }
+    DisposableEffect(homePrefs) {
+        val listener=SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> selected=homePrefs.trackingAllowed() }
+        homePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { homePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val homeReady = selected && HomeLocationStore.read(homeContext)?.gated == true
     val weatherNow = weather?.getOrNull()?.selected
     val reading = air?.getOrNull()
     val prices = fuel?.getOrNull()?.prices.orEmpty().map { it.rupiah }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Txt(p.name.takeIf { it.isNotBlank() }?.let { "Halo, $it" } ?: "Selamat datang", 30, true, modifier = Modifier.weight(1f), max = 2)
-        if (!simulated) Box(Modifier.widthIn(max = 154.dp).weight(1f)) { FatigueScoreBadge(fatigue, openFatigue) }
-        else Art(R.drawable.v3_helmet, Modifier.size(44.dp).background(Pale, CircleShape))
-    }
-    Gap(8)
-    Box(Modifier.clip(CircleShape).background(if (tracking == TrackingStatus.Ready && !simulated) Mint else Pale)
-        .clickable(role = Role.Button) { nav(2) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
-        Txt(if (simulated) "Mode Dev · Simulasi" else when (tracking) {
-            TrackingStatus.Ready -> "Pencatatan otomatis aktif"
-            TrackingStatus.Waiting -> "Menunggu GPS"
-            TrackingStatus.Paused -> "Pencatatan dijeda"
-            TrackingStatus.Error -> "GPS belum aktif"
-            TrackingStatus.Off -> "Pencatatan nonaktif"
-        }, 12)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt(p.name.takeIf { it.isNotBlank() }?.let { "Halo, $it" } ?: "Selamat datang", 28, true, max = 2)
+            Box(Modifier.clip(CircleShape).background(if (tracking == TrackingStatus.Ready) Mint else Pale)
+                .clickable(role = Role.Button) { nav(2) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
+                Txt(when (tracking) {
+                    TrackingStatus.Ready -> "Pencatatan otomatis aktif"
+                    TrackingStatus.Waiting -> "Menunggu GPS"
+                    TrackingStatus.Paused -> "Pencatatan dijeda"
+                    TrackingStatus.Error -> "GPS belum aktif"
+                    TrackingStatus.Off -> if (homeReady) "Siap · ${if (homeSide == HomeSide.Inside) "Di rumah" else "Menunggu GPS"}" else "Pencatatan nonaktif"
+                }, 11, true, Deep, max = 1)
+            }
+        }
+        Box(Modifier.widthIn(min = 148.dp, max = 164.dp)) { FatigueScoreBadge(fatigue, example, openFatigue) }
     }
     Gap(12)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -563,18 +602,24 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     var mapFailed by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
     var mapAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(mapAttempt, mapReady, location != null, simulated) { if (!mapReady && !simulated && location != null) { delay(12_000); mapFailed = true } }
+    LaunchedEffect(mapAttempt, mapReady, location != null) { if (!mapReady && location != null) { delay(12_000); mapFailed = true } }
     ReferenceCard(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(320.dp).background(Pale)) {
-            if (simulated || location != null) key(mapAttempt) {
+        Box(Modifier.fillMaxWidth().height(200.dp).background(Pale)) {
+            key(mapAttempt) {
                 SahayaGoogleMap(0, { mapReady = true; mapFailed = false }, { mapFailed = true }, places.take(4), selectPlace,
-                    Modifier.fillMaxSize(), location, preview = true,
-                    simulatedPosition = if (simulated) sim.latitude to sim.longitude else null)
+                    Modifier.fillMaxSize(), location, preview = true)
             }
-            if (!simulated && location == null) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
-            else if (!simulated && mapFailed) TextButton(onClick = { mapFailed = false; mapReady = false; mapAttempt++ }, modifier = Modifier.align(Alignment.Center).background(Color.White, RoundedCornerShape(12.dp))) { Txt("Coba lagi", 12, true, Deep) }
-            Row(Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.White, RoundedCornerShape(12.dp))) {
-                TextButton(onClick = { nav(3) }) { Txt("Buka peta", 12, true, Deep) }
+            Box(Modifier.fillMaxHeight().fillMaxWidth(0.54f).background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.78f), Color.Transparent))
+            ))
+            Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                Txt("Lokasi Kamu", 17, true)
+                Txt("Hanya terlihat oleh Anda", 11, color = Muted)
+            }
+            if (location == null) Box(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) { MapAccess(position, permissionDenied, requestPermission) }
+            if (mapFailed) TextButton(onClick = { mapFailed = false; mapReady = false; mapAttempt++ }, modifier = Modifier.align(Alignment.Center).background(Color.White, RoundedCornerShape(12.dp))) { Txt("Coba lagi", 12, true, Deep) }
+            TextButton(onClick = { nav(3) }, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)) {
+                Text("Buka peta", style = TextStyle(color = Deep, fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
             }
         }
     }
@@ -582,16 +627,21 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 }
 
 @Composable private fun ReferenceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White) { Column(content = content) }
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) { Column(content = content) }
 }
 
 @Composable private fun HomeMetric(title: String, value: String?, note: String?, art: Int, modifier: Modifier, open: () -> Unit) {
     ReferenceCard(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = open)) {
-        Column(Modifier.padding(8.dp)) {
-            Txt(title, 12, true)
-            Art(art, Modifier.size(29.dp).align(Alignment.End))
-            Txt(value ?: "—", if (title == "Harga BBM") 15 else 18, true)
-            Txt(note ?: "Belum tersedia", 10, color = Muted)
+        Column(Modifier.fillMaxHeight().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Txt(title, 12, true, max = 1)
+            Gap(4)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt(value ?: "—", if (title == "Harga BBM") 14 else 18, true, modifier = Modifier.weight(1f), max = 1)
+                Spacer(Modifier.width(2.dp))
+                Art(art, Modifier.size(24.dp))
+            }
+            Gap(4)
+            Txt(note ?: "Belum tersedia", 10, color = Muted, max = 1)
         }
     }
 }
@@ -753,8 +803,8 @@ private fun airBandColor(band: AirBand): Color = when (band) {
 }
 
 @Composable private fun Performance(prefs: SharedPreferences, info: (String) -> Unit, location: android.location.Location?,
-    selectedDate: String?, selectDate: (String?) -> Unit, onSummary: (java.time.LocalDate) -> Unit) {
-    TripPerformance(prefs, info, location, selectedDate, selectDate, onSummary)
+    selectedDate: String?, selectDate: (String?) -> Unit, onSummary: (java.time.LocalDate) -> Unit, result: FatigueResult, example: Boolean) {
+    TripPerformance(prefs, info, location, selectedDate, selectDate, onSummary, result, example)
 }
 
 private fun openNotificationSettings(context: android.content.Context) {
@@ -810,7 +860,7 @@ private fun openNotificationSettings(context: android.content.Context) {
 
 @Composable private fun Maps(
     position: MapLocationState, requestPermission: () -> Unit, permissionDenied: Boolean,
-    nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore, sim: SimulationState,
+    nearby: NearbyUiState, shown: List<PlaceDistance>, extras: PlaceExtrasStore,
     consent: Boolean, setConsent: (Boolean)->Unit, selectPlace: (PlaceDistance)->Unit,
     photoRefresh: Int, pulling: Boolean, refresh: () -> Unit, onAdd: () -> Unit,
     onReview: (() -> Unit)?, onDrafts: (() -> Unit)?, publicMarkers: List<PlaceDistance>,
@@ -818,15 +868,15 @@ private fun openNotificationSettings(context: android.content.Context) {
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Txt(if (sim.enabled) "Maps · Simulasi" else "Maps",27,true)
+        Txt("Maps",27,true)
         Gap(8)
         Box(Modifier.fillMaxWidth().weight(1f).heightIn(min=200.dp).clip(RoundedCornerShape(17.dp)).background(Pale)) {
-            if (sim.enabled || position.location != null || publicMarkers.isNotEmpty() || shown.any { it.place.id.startsWith("pilot:") }) key(attempt) {
+            key(attempt) {
                 SahayaGoogleMap(0, { failed=false }, { failed=true }, (shown + publicMarkers).distinctBy { it.place.id }, selectPlace, Modifier.fillMaxSize(),
-                    location=position.location.takeUnless { sim.enabled },
-                    simulatedPosition=if (sim.enabled) sim.latitude to sim.longitude else null)
+                    location=position.location,
+                    )
             }
-            if (!sim.enabled && position.location == null && publicMarkers.isEmpty() && shown.none { it.place.id.startsWith("pilot:") }) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
+            if (position.location == null && publicMarkers.isEmpty() && shown.none { it.place.id.startsWith("pilot:") }) Box(Modifier.align(Alignment.Center)) { MapAccess(position, permissionDenied, requestPermission) }
             else if (failed) TextButton(onClick={attempt++; failed=false}) { Txt("Peta belum tersedia · Coba lagi",12,true) }
         }
         Gap(8)
@@ -837,7 +887,7 @@ private fun openNotificationSettings(context: android.content.Context) {
                     onDrafts?.let { TextButton(onClick = it) { Txt("Draf", 12, true, Deep) } }
                     onReview?.let { TextButton(onClick = it) { Txt("Verifikasi", 12, true, Deep) } }
                 }
-                HomePlaces(nearby,shown,extras,sim.enabled,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12, photoRefresh = photoRefresh)
+                HomePlaces(nearby,shown,extras,false,consent,setConsent,selectPlace,if (nearby.restOnly) 3 else 12, photoRefresh = photoRefresh)
             }
         }
     }
@@ -852,6 +902,7 @@ internal fun distanceLabel(meters: Double): String {
 
 @Composable private fun Settings(p: ProfileDraft, prefs: SharedPreferences, edit: (Int) -> Unit, info: (String) -> Unit,
     placesConsent: Boolean, revokePlacesConsent: () -> Unit, accountUser: com.google.firebase.auth.FirebaseUser?, onAccount: (() -> Unit)?) {
+    val settingsContext = LocalContext.current
     val apps = appsOptions.filterIndexed { index, _ -> p.apps and (1 shl index) != 0 }
     val workDays = days.filterIndexed { index, _ -> p.days and (1 shl index) != 0 }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -881,9 +932,18 @@ internal fun distanceLabel(meters: Double): String {
         ReminderSetting(prefs)
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
-    if (!BuildConfig.FATIGUE_QA) FatigueSleepSettings()
-    DevSetting()
-    FatigueQaEntry(DevSimulation.state.collectAsState().value.enabled)
+    FatigueSleepSettings()
+    var homeEditor by rememberSaveable { mutableStateOf(false) }
+    SettingRow("Alamat Rumah", "Pin lokal & radius 100 m", 3) { homeEditor=true }
+    if (homeEditor) androidx.compose.ui.window.Dialog(onDismissRequest={homeEditor=false}, properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color=Fog) {
+            Column {
+                TextButton(onClick={ HomeLocationStore.save(settingsContext, null); homeEditor=false }) { Txt("Hapus rumah & jeda pencatatan") }
+                GoogleHomeAddressScreen({homeEditor=false}, { home -> HomeLocationStore.save(settingsContext,home); homeEditor=false }, editing=true)
+            }
+        }
+    }
+    FatigueQaEntry()
     detail?.let { name ->
         AlertDialog(onDismissRequest = { detail = null }, title = { Txt(name, 20, true) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -898,6 +958,7 @@ internal fun distanceLabel(meters: Double): String {
                         SettingRow("Hari dan jam kerja", "${workDays.joinToString(", ")} · ${p.start}–${p.end}", 7) { detail = null; edit(6) }
                     }
                     else -> {
+                        TrackingPrivacyChoices(prefs)
                         SahayaPermissionPanel()
                         Txt("Rute GPS bersifat opsional dan disimpan di HP. Atur penyimpanan atau hapus rute lewat Kinerja. Pencarian Google hanya mengirim titik yang dibulatkan setelah kamu setuju.", 12)
                         if (placesConsent) TextButton(onClick = revokePlacesConsent) { Txt("Cabut persetujuan pencarian Google", 12, true, Deep) }
@@ -959,6 +1020,39 @@ internal fun distanceLabel(meters: Double): String {
                 }
                 drawPath(star, color)
             }
+            18 -> {
+                val bolt = Path().apply {
+                    moveTo(11.5f * u, 1.5f * u); lineTo(4.5f * u, 11f * u); lineTo(9.8f * u, 11f * u)
+                    lineTo(8.5f * u, 18.5f * u); lineTo(15.5f * u, 9f * u); lineTo(10.2f * u, 9f * u); close()
+                }
+                drawPath(bolt, color)
+            }
+            19 -> {
+                val heart = Path().apply {
+                    moveTo(10f * u, 17.5f * u)
+                    cubicTo(3f * u, 13f * u, 2f * u, 8.5f * u, 4.5f * u, 5.5f * u)
+                    cubicTo(6.5f * u, 3.3f * u, 9f * u, 4.5f * u, 10f * u, 6.5f * u)
+                    cubicTo(11f * u, 4.5f * u, 13.5f * u, 3.3f * u, 15.5f * u, 5.5f * u)
+                    cubicTo(18f * u, 8.5f * u, 17f * u, 13f * u, 10f * u, 17.5f * u); close()
+                }
+                drawPath(heart, color)
+            }
+            20 -> {
+                drawCircle(color, 2.7f * u, point(5f, 15f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6f * u))
+                drawCircle(color, 2.7f * u, point(15.5f, 15f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6f * u))
+                line(5 to 15, 9 to 11, 13 to 11, 15 to 15); line(11 to 7, 14 to 7, 15 to 11); line(7 to 11, 9 to 8)
+            }
+            21 -> {
+                val moon = Path().apply {
+                    moveTo(13.5f * u, 3.2f * u)
+                    cubicTo(7.5f * u, 4f * u, 4.5f * u, 10.5f * u, 8.5f * u, 15.2f * u)
+                    cubicTo(11.5f * u, 18f * u, 15.8f * u, 17.2f * u, 17.2f * u, 14.5f * u)
+                    cubicTo(13.5f * u, 15.2f * u, 10.5f * u, 12.2f * u, 11.2f * u, 8.2f * u)
+                    cubicTo(11.5f * u, 6.2f * u, 12.4f * u, 4.5f * u, 13.5f * u, 3.2f * u); close()
+                }
+                drawPath(moon, color)
+            }
+            22 -> line(13 to 4, 7 to 10, 13 to 16)
             15 -> line(5 to 8,10 to 13,15 to 8)
             14 -> line(8 to 5,13 to 10,8 to 15)
             6 -> { drawCircle(color,3*u,point(10f,6f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5f*u)); line(4 to 17,4 to 14,7 to 11,13 to 11,16 to 14,16 to 17) }

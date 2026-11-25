@@ -27,28 +27,27 @@ class StopNotificationTest {
 
     @Test fun backgroundStopNotificationCanBeDismissedWithoutOpeningTheApp() {
         grantNotifications()
-        withSimulatedStop {
-            val notice = waitFor { manager.activeNotifications.firstOrNull { it.id == 84 }?.notification }
+        withRealStop {
+            val notice = waitFor { manager.activeNotifications.firstOrNull { it.id == 82 }?.notification }
             assertEquals(listOf("Tandai tempat", "Bukan"), notice.actions.map { it.title.toString() })
             assertEquals(Notification.VISIBILITY_PRIVATE, notice.visibility)
-            assertEquals("Simulasi · Sudah berhenti 5 menit", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+            assertEquals("Sudah berhenti 5 menit", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
             notice.actions[1].actionIntent.send()
-            waitFor { true.takeIf { ReminderEvents.pending.value.none { it.kind == ReminderKind.Stop && it.simulated } } }
-            waitFor { true.takeIf { manager.activeNotifications.none { it.id == 84 } } }
+            waitFor { true.takeIf { ReminderEvents.pending.value.none { it.kind == ReminderKind.Stop && !it.simulated } } }
+            waitFor { true.takeIf { manager.activeNotifications.none { it.id == 82 } } }
             assertFalse(MainActivity.visible)
         }
     }
 
     @Test fun markResolvesOriginalPointAfterMovementAndCannotBeReplayed() {
         grantNotifications()
-        withSimulatedStop {
-            waitFor { manager.activeNotifications.firstOrNull { it.id == 84 } }
+        withRealStop {
+            waitFor { manager.activeNotifications.firstOrNull { it.id == 82 } }
             instrumentation.runOnMainSync {
-                val stop = ReminderEvents.pending.value.single { it.kind == ReminderKind.Stop && it.simulated }
+                val stop = ReminderEvents.pending.value.single { it.kind == ReminderKind.Stop && !it.simulated }
                 val tap = Intent(ReminderEvents.ACTION_MARK_STOP).putExtra(ReminderEvents.EXTRA_REMINDER_ID, stop.id)
                     .putExtra("latitude", 12.0).putExtra("longitude", 42.0)
-                DevSimulation.move(context, 0f, 1f)
-                assertNotEquals(stop.latitude, DevSimulation.state.value.latitude)
+                ReminderEvents.onStopMovement(context, simulated = false)
                 val result = ReminderEvents.takeStopContribution(context, tap)
                 assertEquals(stop, result)
                 assertNull(ReminderEvents.takeStopContribution(context, tap))
@@ -56,18 +55,27 @@ class StopNotificationTest {
         }
     }
 
-    private fun withSimulatedStop(test: () -> Unit) {
+    private fun withRealStop(test: () -> Unit) {
+        val work = context.getSharedPreferences("work", Context.MODE_PRIVATE)
+        val enabled = work.getBoolean(TRACKING_ENABLED, false)
+        val paused = work.getBoolean(TRACKING_PAUSED, false)
         try {
             instrumentation.runOnMainSync {
-                DevSimulation.setEnabled(context, true)
+                work.edit().putBoolean(TRACKING_ENABLED, true).putBoolean(TRACKING_PAUSED, false).commit()
+                ReminderEvents.clearRealStop(context)
                 ReminderEvents.setForeground(context, false)
-                DevSimulation.move(context, 1f, 0f)
-                DevSimulation.release(context)
-                DevSimulation.advanceStop(context, 300_000)
+                val window = StopWindow()
+                window.sample(1_000, 0.0, 0.0, 5f, true)
+                var stop: Long? = null
+                for (at in 11_000L..301_000L step 10_000) stop = window.sample(at, 0.0, 0.0, 5f, false) ?: stop
+                ReminderEvents.onRealStop(context, 0.0, 0.0, checkNotNull(stop))
             }
             test()
         } finally {
-            instrumentation.runOnMainSync { DevSimulation.setEnabled(context, false) }
+            instrumentation.runOnMainSync {
+                ReminderEvents.clearRealStop(context)
+                work.edit().putBoolean(TRACKING_ENABLED, enabled).putBoolean(TRACKING_PAUSED, paused).commit()
+            }
         }
     }
 

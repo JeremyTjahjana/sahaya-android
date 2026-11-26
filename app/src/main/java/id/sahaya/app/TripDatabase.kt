@@ -141,11 +141,20 @@ internal abstract class TripDatabase : RoomDatabase() {
 }
 
 internal fun fatigueCaptureRows(span: AcceptedFatigueSpan, gen: String): List<FatigueCaptureInterval> {
-    if (span.endWall - span.startWall !in 1L..45_000L) return emptyList()
-    val midnight = java.time.Instant.ofEpochMilli(span.endWall).atZone(TRIP_ZONE)
-        .toLocalDate().atStartOfDay(TRIP_ZONE).toInstant().toEpochMilli()
-    fun row(a: Long, b: Long) = FatigueCaptureInterval(a, b, span.moving, gen, span.inPilot)
-    return if (midnight in (span.startWall + 1) until span.endWall)
-        listOf(row(span.startWall, midnight), row(midnight, span.endWall))
-    else listOf(row(span.startWall, span.endWall))
+    if (span.endWall - span.startWall !in 1L..MAX_CONTINUOUS_GAP_MS) return emptyList()
+    val rows = mutableListOf<FatigueCaptureInterval>()
+    var cursor = span.startWall
+    while (cursor < span.endWall) {
+        val next = minOf(cursor + MAX_FATIGUE_CHUNK_MS, span.endWall)
+        val midnight = java.time.Instant.ofEpochMilli(next).atZone(TRIP_ZONE)
+            .toLocalDate().atStartOfDay(TRIP_ZONE).toInstant().toEpochMilli()
+        if (midnight in (cursor + 1) until next) {
+            rows += FatigueCaptureInterval(cursor, midnight, span.moving, gen, span.inPilot)
+            rows += FatigueCaptureInterval(midnight, next, span.moving, gen, span.inPilot)
+        } else {
+            rows += FatigueCaptureInterval(cursor, next, span.moving, gen, span.inPilot)
+        }
+        cursor = next
+    }
+    return rows
 }

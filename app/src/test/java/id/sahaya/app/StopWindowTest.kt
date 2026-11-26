@@ -28,7 +28,7 @@ class StopWindowTest {
         val stop = StopWindow()
         stop.sample(10_000, BOGOR_LAT, BOGOR_LON, 10f, true)
         assertNull(stop.sample(610_000, BOGOR_LAT, BOGOR_LON, 10f, false))
-        assertNull(stop.sample(620_000, BOGOR_LAT, BOGOR_LON, 60f, false))
+        assertNull(stop.sample(620_000, BOGOR_LAT, BOGOR_LON, 80f, false))
         for (i in 63L..122) assertNull(stop.sample(i * 10_000, BOGOR_LAT, BOGOR_LON, 12f, false))
         assertEquals(STOP_MILLIS, stop.sample(1_230_000, BOGOR_LAT, BOGOR_LON, 12f, false))
     }

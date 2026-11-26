@@ -1106,7 +1106,12 @@ internal fun distanceLabel(meters: Double): String {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color=Fog) {
             Column {
                 TextButton(onClick={ HomeLocationStore.save(settingsContext, null); homeEditor=false }) { Txt("Hapus rumah & jeda pencatatan") }
-                GoogleHomeAddressScreen({homeEditor=false}, { home -> HomeLocationStore.save(settingsContext,home); homeEditor=false }, editing=true)
+                GoogleHomeAddressScreen({homeEditor=false}, { home ->
+                    val wasActive = settingsContext.getSharedPreferences("work", android.content.Context.MODE_PRIVATE).trackingAllowed()
+                    HomeLocationStore.save(settingsContext, home)
+                    if (home != null && wasActive) TrackingStarter.resume(settingsContext)
+                    homeEditor=false
+                }, editing=true)
             }
         }
     }

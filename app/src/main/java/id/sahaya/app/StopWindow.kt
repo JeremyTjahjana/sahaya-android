@@ -23,7 +23,7 @@ internal class StopWindow {
     fun sample(now: Long, lat: Double, lon: Double, accuracy: Float, traveling: Boolean): Long? {
         val delta = last?.let { now - it }
         last = now
-        if (accuracy !in 0f..40f || !lat.isFinite() || !lon.isFinite()) {
+        if (accuracy !in 0f..MAX_CAPTURE_ACCURACY_METERS || !lat.isFinite() || !lon.isFinite()) {
             anchor = null
             return null
         }
@@ -37,7 +37,7 @@ internal class StopWindow {
         if (!armed || sent) return null
         val center = anchor
         val distance = center?.let { (a, b) -> 111_200 * hypot(lat - a, (lon - b) * cos(Math.toRadians(a))) }
-        if (delta == null || delta !in 1..45_000 || distance == null || distance > maxOf(30f, accuracy)) {
+        if (delta == null || delta !in 1..MAX_CONTINUOUS_GAP_MS || distance == null || distance > maxOf(30f, accuracy)) {
             anchor = lat to lon
             since = now
             return null

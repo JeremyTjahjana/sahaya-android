@@ -84,7 +84,7 @@ class MigrationPolicyTest {
         fun fix(t: Long) = TripFix(t,t,0.0,0.0,5f,"2026-11-23")
         val a = captureStep(CaptureState(),fix(1000),1000,true){_,_->0.0}.next
         assertEquals(a, captureStep(a,fix(1000),1000,true){_,_->0.0}.next)
-        assertEquals(0, captureStep(a,fix(50000),50000,true){_,_->0.0}.next.activeMs)
+        assertEquals(0, captureStep(a,fix(100_000),100_000,true){_,_->0.0}.next.activeMs)
         val invalid = captureStep(a,fix(2000).copy(lat=Double.NaN),2000,true){_,_->0.0}.next
         assertEquals(0, captureStep(invalid,fix(3000),3000,true){_,_->0.0}.next.activeMs)
     }

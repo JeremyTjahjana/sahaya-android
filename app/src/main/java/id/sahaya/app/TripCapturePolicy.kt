@@ -1,8 +1,15 @@
 package id.sahaya.app
 
 internal const val TRIP_REST_MS = 10_800_000L
+internal const val MAX_CAPTURE_ACCURACY_METERS = 65f
+internal const val MAX_FIX_AGE_MS = 60_000L
+internal const val MAX_CONTINUOUS_GAP_MS = 90_000L
+internal const val MAX_FATIGUE_CHUNK_MS = 45_000L
+internal const val MIN_SAVE_DISTANCE_METERS = 20.0
+internal const val MIN_SAVE_INTERVAL_MS = 3_000L
+
 internal data class TripFix(val wall: Long, val elapsed: Long, val lat: Double, val lon: Double,
-    val accuracy: Float, val dayKey: String)
+    val accuracy: Float, val dayKey: String, val speedMps: Float? = null)
 internal data class CaptureState(val activeMs: Long = 0, val movingMs: Long = 0,
     val segment: Long = 0, val last: TripFix? = null, val written: TripFix? = null,
     val notified: Boolean = false, val breakBeforeNext: Boolean = true)
@@ -15,30 +22,46 @@ internal fun fatigueInForecastArea(lat: Double, lon: Double, accuracy: Float): B
 }
 internal data class CaptureStep(val next: CaptureState, val point: TripFix?, val notice: Boolean,
     val accepted: AcceptedFatigueSpan? = null)
-internal fun TripFix.isCaptureFix(nowElapsed: Long): Boolean = elapsed >= 0 &&
-    lat in -90.0..90.0 && lon in -180.0..180.0 && accuracy in 0f..40f && nowElapsed - elapsed in 0L..30_000L
+internal fun TripFix.isStructurallyValid(): Boolean = elapsed >= 0 &&
+    lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0 &&
+    accuracy.isFinite() && accuracy >= 0f
+
+internal fun TripFix.isCaptureFix(nowElapsed: Long): Boolean = isStructurallyValid() &&
+    accuracy <= MAX_CAPTURE_ACCURACY_METERS && nowElapsed - elapsed in 0L..MAX_FIX_AGE_MS
 
 internal fun continuousTripPair(dt: Long, meters: Double): Boolean =
-    dt in 1L..45_000L && meters in 0.0..(45.0 * dt / 1000.0)
+    dt in 1L..MAX_CONTINUOUS_GAP_MS && meters.isFinite() && meters in 0.0..(45.0 * dt / 1000.0)
 
 internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
     withinShift: Boolean, distance: (TripFix, TripFix) -> Double): CaptureStep {
-    if (!withinShift || fix == null || !fix.isCaptureFix(nowElapsed)) {
+    if (!withinShift || fix == null || !fix.isStructurallyValid()) {
         return CaptureStep(state.copy(breakBeforeNext = true), null, false)
+    }
+    if (!fix.isCaptureFix(nowElapsed)) {
+        // Ignore a transient noisy/stale real GPS fix without severing the active route segment.
+        return CaptureStep(state, null, false)
     }
     val last = state.last
     if (last != null && fix.elapsed <= last.elapsed) return CaptureStep(state, null, false)
     val dt = if (last != null) fix.elapsed - last.elapsed else 0
     val meters = if (last != null) distance(last, fix) else 0.0
+    // Ignore impossible single-frame GPS teleport spikes without corrupting the active segment.
+    if (last != null && !state.breakBeforeNext && dt in 1L..20_000L &&
+        (!meters.isFinite() || meters > maxOf(250.0, 45.0 * dt / 1000.0))) {
+        return CaptureStep(state, null, false)
+    }
     val continuous = !state.breakBeforeNext && continuousTripPair(dt, meters)
     val splitDay = last != null && last.dayKey != fix.dayKey
     val newSegment = !continuous || splitDay
-    val moving = continuous && last != null && meters >= maxOf(last.accuracy, fix.accuracy, dt * 0.0028f).toDouble()
+    val dopplerMoving = fix.speedMps != null && fix.speedMps.isFinite() && fix.speedMps >= 1.8f && meters >= 5.0
+    val distanceThreshold = if (last != null) maxOf(minOf(last.accuracy, fix.accuracy) * 0.7f, dt * 0.0025f, 8f).toDouble() else Double.MAX_VALUE
+    val moving = continuous && last != null && (dopplerMoving || meters >= distanceThreshold)
     val total = state.activeMs + if (continuous) dt else 0
     val trigger = !state.notified && total >= TRIP_REST_MS
     val written = state.written
+    val minSaveMeters = maxOf(MIN_SAVE_DISTANCE_METERS, fix.accuracy * 0.75)
     val save = newSegment || written == null ||
-        (fix.elapsed - written.elapsed >= 5_000L && distance(written, fix) >= 100.0)
+        (fix.elapsed - written.elapsed >= MIN_SAVE_INTERVAL_MS && distance(written, fix) >= minSaveMeters)
     return CaptureStep(state.copy(activeMs = total,
         movingMs = state.movingMs + if (moving) dt else 0,
         segment = state.segment + if (newSegment) 1 else 0,
@@ -51,7 +74,7 @@ internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
 
 // Work time follows accepted elapsed intervals, partitioned by the driver's WIB date.
 internal fun splitTripWork(endWall: Long, deltaMs: Long): Map<String, Long> {
-    if (deltaMs !in 1L..45_000L) return emptyMap()
+    if (deltaMs !in 1L..MAX_CONTINUOUS_GAP_MS) return emptyMap()
     val end = java.time.Instant.ofEpochMilli(endWall)
     val date = end.atZone(TRIP_ZONE).toLocalDate()
     val midnight = date.atStartOfDay(TRIP_ZONE).toInstant().toEpochMilli()

@@ -50,6 +50,9 @@ internal class DriveTracking : Service() {
     private var homeGate=HomeGateState()
     private var recordingAway=false
     private var homeRevision=""
+    private var lowPowerStandby=false
+    private var requestRegistered=false
+    private var insideHomeSinceElapsed: Long?=null
     private val stopWindow=StopWindow()
     private var timer: Job?=null
     private val callback=object: LocationCallback() {
@@ -74,7 +77,17 @@ internal class DriveTracking : Service() {
             STOP -> { accepting=false; TrackingStarter.setEnabled(this,false); return START_NOT_STICKY }
             PAUSE -> { accepting=false; TrackingStarter.pause(this); return START_NOT_STICKY }
         }
-        if (opening || accepting) return START_NOT_STICKY
+        if (opening || accepting) {
+            if (intent?.action == FOREGROUND || intent?.action == HOME || intent?.action == AUTO) {
+                commands.trySend {
+                    if (accepting) {
+                        insideHomeSinceElapsed = null
+                        applyLocationRequest(lowPower = false)
+                    }
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent==null || (intent.action!=FOREGROUND && intent.action!=AUTO && intent.action!=HOME)) { stopSelf(startId); return START_NOT_STICKY }
         val auto=intent.action==AUTO || intent.action==HOME
         val at=intent.getLongExtra("event_elapsed",-1L)
@@ -102,6 +115,28 @@ internal class DriveTracking : Service() {
         return START_NOT_STICKY
     }
     @SuppressLint("MissingPermission")
+    private fun applyLocationRequest(lowPower: Boolean, auto: Boolean = false) {
+        val fused = client ?: return
+        if (requestRegistered && lowPowerStandby == lowPower) return
+        lowPowerStandby = lowPower
+        requestRegistered = true
+        val request = if (lowPower) {
+            LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 20_000L)
+                .setMinUpdateIntervalMillis(10_000L).setMaxUpdateAgeMillis(15_000L).build()
+        } else {
+            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
+                .setMinUpdateIntervalMillis(3_000L).setMaxUpdateAgeMillis(10_000L).build()
+        }
+        fused.requestLocationUpdates(request, callback, Looper.getMainLooper()).addOnFailureListener {
+            if (client !== fused || destroyed) return@addOnFailureListener
+            accepting = false
+            commands.trySend {
+                finish(TrackingStatus.Error)
+                if (auto) TrackingStarter.fallback(this)
+            }
+        }
+    }
+    @SuppressLint("MissingPermission")
     private suspend fun open(auto: Boolean) {
         if (!eligible() || (auto && !hasBackgroundLocation())) {
             finish(TrackingStatus.Error)
@@ -109,25 +144,25 @@ internal class DriveTracking : Service() {
             return
         }
         accepting=true; opening=false
-        val fused=LocationServices.getFusedLocationProviderClient(this)
-        client=fused
-        val request=LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY,10_000)
-            .setMinUpdateIntervalMillis(5_000).setMaxUpdateAgeMillis(0).build()
-        fused.requestLocationUpdates(request,callback,Looper.getMainLooper()).addOnFailureListener {
-            if (client!==fused || destroyed) return@addOnFailureListener
-            accepting=false
-            commands.trySend {
-                finish(TrackingStatus.Error)
-                if (auto) TrackingStarter.fallback(this)
-            }
-        }
+        client=LocationServices.getFusedLocationProviderClient(this)
+        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null
+        applyLocationRequest(lowPower = false, auto = auto)
         timer=scope.launch {
             while (isActive) {
                 delay(5_000)
                 commands.send {
-                    if (accepting && (!eligible() || (!recordingAway && HomeLocationStore.read(this@DriveTracking)?.gated == true && !MainActivity.visible &&
-                        (!hasBackgroundLocation() || SystemClock.elapsedRealtime()-startedElapsed > 30_000))))
+                    if (!accepting) return@send
+                    if (!eligible()) {
                         finish(TrackingStatus.Off)
+                        return@send
+                    }
+                    val gated = HomeLocationStore.read(this@DriveTracking)?.gated == true
+                    val since = insideHomeSinceElapsed
+                    val shouldStandby = gated && !MainActivity.visible && homeGate.side == HomeSide.Inside &&
+                        since != null && SystemClock.elapsedRealtime() - since >= 120_000L
+                    if (shouldStandby != lowPowerStandby) {
+                        applyLocationRequest(lowPower = shouldStandby)
+                    }
                 }
             }
         }
@@ -171,10 +206,11 @@ internal class DriveTracking : Service() {
         if (kotlin.math.abs((System.currentTimeMillis()-location.time)-(nowElapsed-elapsed))>120_000) return finish(TrackingStatus.Error)
         val at=Instant.ofEpochMilli(location.time)
         @Suppress("DEPRECATION")
-        val valid=!location.isFromMockProvider && location.hasAccuracy() && elapsed>=startedElapsed &&
+        val valid=!location.isFromMockProvider && location.hasAccuracy() && elapsed>=startedElapsed-10_000L &&
             (current == null || trackingBucket(at,prefs.shiftAt(at),current)==current)
+        val speed=if (location.hasSpeed() && location.speed.isFinite() && location.speed >= 0f) location.speed else null
         val fix=if (valid) TripFix(location.time,elapsed,location.latitude,location.longitude,location.accuracy,
-            at.atZone(TRIP_ZONE).toLocalDate().toString()) else null
+            at.atZone(TRIP_ZONE).toLocalDate().toString(),speed) else null
         val distance: (TripFix, TripFix) -> Double = { a,b ->
             val meters=FloatArray(1); Location.distanceBetween(a.lat,a.lon,b.lat,b.lon,meters); meters[0].toDouble()
         }
@@ -182,21 +218,35 @@ internal class DriveTracking : Service() {
         if (home?.gated == true) {
             val meters=FloatArray(1)
             if (fix != null) Location.distanceBetween(home.latitude!!,home.longitude!!,fix.lat,fix.lon,meters)
-            val gate=homeGateStep(homeGate,fix,nowElapsed,meters[0].toDouble(),distance)
+            val fromHome=meters[0].toDouble()
+            if (fix != null && fromHome > HOME_RADIUS_METERS * 0.75) {
+                insideHomeSinceElapsed=null
+                if (lowPowerStandby) applyLocationRequest(lowPower = false)
+            }
+            val gate=homeGateStep(homeGate,fix,nowElapsed,fromHome,distance)
             homeGate=gate.next; homeSide.value=gate.next.side
             if (!gate.record) {
-                state=state.copy(last=null,written=null,breakBeforeNext=true)
-                stopWindow.reset()
-                if (gate.next.side==HomeSide.Inside) recordingAway=false
+                if (gate.next.side==HomeSide.Inside || !recordingAway) {
+                    state=state.copy(last=null,written=null,breakBeforeNext=true)
+                    stopWindow.reset()
+                }
+                if (gate.next.side==HomeSide.Inside) {
+                    recordingAway=false
+                    if (insideHomeSinceElapsed==null) insideHomeSinceElapsed=nowElapsed
+                }
                 status.value=TrackingStatus.Waiting
-                if (gate.next.side==HomeSide.Inside && HomeGeofencing.registered(this)) finish(TrackingStatus.Off)
                 return
             }
             recordingAway=true
+            insideHomeSinceElapsed=null
+            if (lowPowerStandby) applyLocationRequest(lowPower = false)
         }
         if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
         val activeBucket=bucket ?: return
         val next=captureStep(state,fix,nowElapsed,true,distance)
+        if (next.next == state && next.point == null && next.accepted == null && !next.notice) {
+            return
+        }
         val stored=TripStore.lock.withLock {
             val dao=TripStore.ready(this)
             eligible() && dao.applyCapture(activeBucket.id,generation,next)
@@ -215,6 +265,7 @@ internal class DriveTracking : Service() {
     }
     private suspend fun finish(nextStatus: TrackingStatus) {
         accepting=false; opening=true; timer?.cancel()
+        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null
         client?.removeLocationUpdates(callback); client=null
         val ending=bucket
         val gen=generation

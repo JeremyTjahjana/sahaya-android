@@ -43,13 +43,67 @@ class TripCapturePolicyTest {
         assertEquals(10_000L, b.next.activeMs)
     }
 
-    @Test fun routePointRequiresAtLeastOneHundredMetersMovement() {
+    @Test fun routePointSavesAfterTwentyMetersAndAdaptsToAccuracy() {
         val first = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
         assertNotNull(first.point)
-        val jitter = captureStep(first.next, fix(11_000), 11_000, true) { _, _ -> 99.0 }
-        assertNull(jitter.point)
-        val moved = captureStep(jitter.next, fix(21_000), 21_000, true) { _, _ -> 100.0 }
+        val smallJitter = captureStep(first.next, fix(5_000), 5_000, true) { _, _ -> 19.0 }
+        assertNull(smallJitter.point)
+        val moved = captureStep(smallJitter.next, fix(10_000), 10_000, true) { _, _ -> 20.0 }
         assertNotNull(moved.point)
+        val noisyStanding = captureStep(moved.next, fix(15_000).copy(accuracy = 50f), 15_000, true) { _, _ -> 30.0 }
+        assertNull(noisyStanding.point)
+        val noisyMoved = captureStep(noisyStanding.next, fix(20_000).copy(accuracy = 50f), 20_000, true) { _, _ -> 38.0 }
+        assertNotNull(noisyMoved.point)
+    }
+
+    @Test fun noisyAccuracyFixIsIgnoredWithoutBreakingSegment() {
+        val a = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
+        val noisy = captureStep(a.next, fix(6_000).copy(accuracy = 80f), 6_000, true) { _, _ -> 40.0 }
+        assertNull(noisy.point)
+        assertNull(noisy.accepted)
+        assertEquals(a.next, noisy.next)
+        val b = captureStep(noisy.next, fix(11_000), 11_000, true) { _, _ -> 50.0 }
+        assertEquals(a.next.segment, b.next.segment)
+        assertEquals(10_000L, b.next.activeMs)
+        assertEquals(10_000L, b.next.movingMs)
+        assertNotNull(b.point)
+    }
+
+    @Test fun urbanAccuracyUpTo65mIsAccepted() {
+        val a = captureStep(CaptureState(), fix(1_000).copy(accuracy = 60f), 1_000, true) { _, _ -> 0.0 }
+        val b = captureStep(a.next, fix(11_000).copy(accuracy = 65f), 11_000, true) { _, _ -> 60.0 }
+        assertEquals(a.next.segment, b.next.segment)
+        assertEquals(10_000L, b.next.activeMs)
+        assertEquals(10_000L, b.next.movingMs)
+    }
+
+    @Test fun slowCityTrafficWithDopplerSpeedCountsAsMoving() {
+        val a = captureStep(CaptureState(), fix(1_000).copy(accuracy = 30f), 1_000, true) { _, _ -> 0.0 }
+        // 15 km/h (~4.2 m/s) over 5s = 21m with 30m urban accuracy
+        val b = captureStep(a.next, fix(6_000).copy(accuracy = 30f, speedMps = 4.2f), 6_000, true) { _, _ -> 21.0 }
+        assertEquals(5_000L, b.next.movingMs)
+        assertEquals(true, b.accepted?.moving)
+    }
+
+    @Test fun teleportSpikeDoesNotCorruptSegment() {
+        val a = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
+        val spike = captureStep(a.next, fix(6_000), 6_000, true) { _, _ -> 800.0 }
+        assertNull(spike.point)
+        assertEquals(a.next, spike.next)
+        val recovered = captureStep(spike.next, fix(11_000), 11_000, true) { _, _ -> 45.0 }
+        assertEquals(a.next.segment, recovered.next.segment)
+        assertEquals(10_000L, recovered.next.movingMs)
+    }
+
+    @Test fun gapUpTo90sSplitsCleanlyIntoFatigueRows() {
+        val a = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
+        val b = captureStep(a.next, fix(71_000), 71_000, true) { _, _ -> 300.0 }
+        assertEquals(a.next.segment, b.next.segment)
+        assertEquals(70_000L, b.next.movingMs)
+        val rows = fatigueCaptureRows(b.accepted!!, "gen-1")
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { it.endWall - it.startWall in 1L..45_000L })
+        assertEquals(70_000L, recordedRideMillis(rows, 0, 500_000))
     }
 
     @Test fun hourlyForecastParserFiltersPastAndMapsWmoCodes() {

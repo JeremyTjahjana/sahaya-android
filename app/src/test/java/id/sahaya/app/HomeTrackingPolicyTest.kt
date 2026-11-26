@@ -48,21 +48,45 @@ class HomeTrackingPolicyTest {
 
     @Test fun invalidStaleOutOfOrderAndOutlierBreakCandidate() {
         val first = step(HomeGateState(), 10_000, 120.0)
-        val invalid = listOf(null, fix(20_000, 140.0, 41f), fix(10_000, 140.0),
+        val invalid = listOf(null, fix(20_000, 140.0, 66f), fix(10_000, 140.0),
             fix(20_000, 800.0), fix(55_001, 140.0))
         invalid.forEach { candidate ->
-            val now = if (candidate?.elapsed == 55_001L) 85_002L else 20_000L
+            val now = if (candidate?.elapsed == 55_001L) 115_002L else 20_000L
             val result = homeGateStep(first.next, candidate, now, 140.0, distance)
             assertFalse(result.record)
-            assertFalse(step(result.next, 90_000, 150.0).record)
+            assertFalse(step(result.next, 120_000, 145.0).record)
         }
     }
 
-    @Test fun elapsedGapNeedsTwoNewFixesWithoutReconnecting() {
+    @Test fun clearlyOutsideFixConfirmsImmediately() {
+        val result = step(HomeGateState(), 10_000, 180.0, accuracy = 10f)
+        assertTrue(result.record)
+        assertEquals(HomeSide.Outside, result.next.side)
+    }
+
+    @Test fun confirmedOutsideSurvivesTransientBadFixAndGapWithoutReset() {
         val outside = step(step(HomeGateState(), 0, 130.0).next, 10_000, 130.0)
-        val afterGap = step(outside.next, 60_000, 170.0)
+        assertTrue(outside.record)
+        // Transient bad accuracy (80m) must not wipe Outside status
+        val noisy = homeGateStep(outside.next, fix(20_000, 500.0, 80f), 20_000, 500.0, distance)
+        assertTrue(noisy.record)
+        assertEquals(HomeSide.Outside, noisy.next.side)
+        // Teleport jump (900m in 5s) must not wipe Outside status
+        val jump = homeGateStep(noisy.next, fix(15_000, 1_030.0, 10f), 15_000, 1_030.0, distance)
+        assertTrue(jump.record)
+        assertEquals(HomeSide.Outside, jump.next.side)
+        // Long GPS gap (120s) while still outside resumes recording on the very first valid fix
+        val afterGap = step(jump.next, 135_000, 600.0)
+        assertTrue(afterGap.record)
+        assertEquals(HomeSide.Outside, afterGap.next.side)
+    }
+
+    @Test fun elapsedGapNeedsTwoNewFixesAtBoundaryWhenUnconfirmed() {
+        val candidate = step(HomeGateState(), 0, 130.0)
+        assertFalse(candidate.record)
+        val afterGap = step(candidate.next, 100_000, 140.0)
         assertFalse(afterGap.record)
-        assertTrue(step(afterGap.next, 70_000, 190.0).record)
+        assertTrue(step(afterGap.next, 110_000, 145.0).record)
     }
     @Test fun eventMustBeFreshOrderedAndFromCurrentRegistration() {
         assertTrue(freshHomeEvent(20_000, 10_000, 15_000, 30_000))

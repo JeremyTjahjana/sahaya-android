@@ -162,7 +162,7 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                 location = location.takeIf { lines.isEmpty() },
                 lines = lines,
                 routeMarker = if (devTrackActive) DevFatigueState.waypoints.lastOrNull()?.let { it.lat to it.lon } else points.lastOrNull()?.let { it.lat to it.lon },
-                waypoints = mapWaypoints) }
+                waypoints = emptyList()) }
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Start) {
                 TripPill(if (today == currentDate.toString()) "Hari Ini · $dayName" else dayName, 15) { history = true }
             }

@@ -114,7 +114,7 @@ internal class ScheduleReminder: BroadcastReceiver() {
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
             prefs.edit().putString(key,"SENT").commit()
             weatherReminders(advice).forEach { kind ->
-                val weatherKey="${key.substringBeforeLast('_')}_${kind.name}"
+                val weatherKey="${key}_${kind.name}"
                 if (!prefs.getBoolean(weatherKey,false) && postDriverWeather(context,kind,false,open)) {
                     prefs.edit().putBoolean(weatherKey,true).commit()
                 }

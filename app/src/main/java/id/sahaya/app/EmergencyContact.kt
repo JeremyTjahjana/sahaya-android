@@ -101,6 +101,49 @@ internal fun postCriticalFatigueNotification(context: Context, score: Int, conta
     }
 }
 
+internal const val SAHAYA_EMAIL_ENDPOINT = "https://sahaya-test-download.vercel.app/api/send-fatigue-alert"
+
+internal data class AutoEmailResult(val sent: Boolean, val detail: String)
+
+private fun escapeJson(s: String): String =
+    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
+
+internal suspend fun sendAutomaticFatigueEmail(
+    toEmail: String,
+    targetName: String,
+    driverName: String,
+    score: Int,
+    at: Instant = Instant.now(),
+): AutoEmailResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val cleanEmail = toEmail.trim()
+    if (cleanEmail.isBlank()) return@withContext AutoEmailResult(false, "Alamat email belum diisi.")
+    val timeWib = DateTimeFormatter.ofPattern("HH:mm 'WIB'", Locale.forLanguageTag("id-ID"))
+        .withZone(FATIGUE_WIB).format(at)
+    val payload = """{"toEmail":"${escapeJson(cleanEmail)}","targetName":"${escapeJson(targetName.ifBlank { "Keluarga" })}","driverName":"${escapeJson(driverName.ifBlank { "Pengemudi SAHAYA" })}","score":$score,"timeWib":"${escapeJson(timeWib)}"}"""
+    try {
+        val conn = java.net.URL(SAHAYA_EMAIL_ENDPOINT).openConnection() as javax.net.ssl.HttpsURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 10_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode in 200..299) {
+                AutoEmailResult(true, "Email peringatan otomatis dari SAHAYA berhasil dikirim ke $cleanEmail.")
+            } else {
+                AutoEmailResult(false, "Server email belum merespons (${conn.responseCode}).")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        AutoEmailResult(false, "Tidak ada koneksi untuk mengirim email otomatis.")
+    }
+}
+
 internal fun openEmailAlert(context: Context, email: String, driverName: String, score: Int, message: String): Boolean {
     val clean = email.trim()
     if (clean.isBlank()) return false
@@ -227,6 +270,7 @@ internal fun CriticalFatigueContactSheet(
     driverName: String,
     score: Int,
     contact: EmergencyContact,
+    autoStatus: AutoEmailResult? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -245,18 +289,45 @@ internal fun CriticalFatigueContactSheet(
             Surface(color = Color(0xFFFDECE8), shape = CircleShape) {
                 Txt("🚨 Kelelahan Tinggi Terdeteksi", 13, true, Color(0xFFC94A29), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
-            Txt("Kabari $targetLabel Lewat Email?", 21, true)
-            Txt("Terdeteksi kelelahan tinggi saat perjalanan. Segera menepi di tempat aman dan kirim email singkat ke $targetLabel agar keluargamu tahu kondisimu.", 14, color = Color(0xFF4F6255))
-            if (contact.email.isNotBlank()) {
+            Txt(
+                when {
+                    autoStatus == null -> "Mengirim Email Otomatis ke $targetLabel…"
+                    autoStatus.sent -> "Email Otomatis Terkirim ke $targetLabel"
+                    else -> "Email Otomatis Belum Terkirim"
+                },
+                21,
+                true,
+            )
+            Surface(
+                color = if (autoStatus?.sent == true) OnboardingMint else Color(0xFFF7FAF8),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (autoStatus == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = OnboardingGreen)
+                    else Txt(if (autoStatus.sent) "✅" else "⚠️", 18)
+                    Txt(
+                        autoStatus?.detail ?: "SAHAYA sedang mengirim pemberitahuan otomatis ke ${contact.email}…",
+                        13,
+                        color = Color(0xFF1A2E22),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Txt("Segera menepi di tempat aman dan luangkan waktu untuk beristirahat.", 14, color = Color(0xFF4F6255))
+            if (autoStatus != null && !autoStatus.sent && contact.email.isNotBlank()) {
                 Button(
                     onClick = { openEmailAlert(context, contact.email, driverName, score, message); onDismiss() },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28B463), contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                ) { Txt("Kirim Email ke ${contact.email}", 15, true, Color.White, max = 1) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Txt("Kirim Manual via Aplikasi Email", 14, true, Color.White) }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
-                Txt("Nanti Saja", 14, true, Color(0xFF4F6255))
+                Txt("Tutup", 14, true, OnboardingGreen)
             }
         }
     }

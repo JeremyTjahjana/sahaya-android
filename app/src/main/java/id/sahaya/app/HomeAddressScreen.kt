@@ -67,7 +67,9 @@ internal class AndroidHomeAddressLookup(private val context: Context) : HomeAddr
         if (trimmed.length < 2) return emptyList()
         val placesResults = searchWithPlaces(trimmed)
         if (placesResults.isNotEmpty()) return placesResults
-        return searchWithGeocoder(trimmed)
+        val geoResults = searchWithGeocoder(trimmed)
+        if (geoResults.isNotEmpty()) return geoResults
+        return searchWithNominatim(trimmed)
     }
 
     override suspend fun locate(suggestion: HomeAddressSuggestion): LatLng? {
@@ -141,6 +143,41 @@ internal class AndroidHomeAddressLookup(private val context: Context) : HomeAddr
                     ?: listOfNotNull(addr.featureName, addr.thoroughfare, addr.subLocality, addr.locality)
                         .distinct().joinToString(", ").ifBlank { query }
                 HomeAddressSuggestion("geo:$idx:$lat:$lon", line, lat, lon)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun searchWithNominatim(query: String): List<HomeAddressSuggestion> = withContext(Dispatchers.IO) {
+        try {
+            val q = if (query.contains("bogor", true) || query.contains("indonesia", true)) query else "$query, Bogor, Indonesia"
+            val encoded = android.net.Uri.encode(q)
+            val url = java.net.URL("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=id&q=$encoded")
+            val conn = url.openConnection() as javax.net.ssl.HttpsURLConnection
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 5_000
+                conn.readTimeout = 5_000
+                conn.setRequestProperty("User-Agent", "SAHAYA-Android/0.5.6")
+                if (conn.responseCode != 200) return@withContext emptyList()
+                val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                val latRe = Regex("\"lat\"\\s*:\\s*\"(-?[0-9.]+)\"")
+                val lonRe = Regex("\"lon\"\\s*:\\s*\"(-?[0-9.]+)\"")
+                val nameRe = Regex("\"display_name\"\\s*:\\s*\"([^\"]+)\"")
+                val lats = latRe.findAll(raw).map { it.groupValues[1].toDoubleOrNull() }.toList()
+                val lons = lonRe.findAll(raw).map { it.groupValues[1].toDoubleOrNull() }.toList()
+                val names = nameRe.findAll(raw).map { it.groupValues[1].replace("\\\"", "\"") }.toList()
+                val count = minOf(lats.size, lons.size, names.size)
+                (0 until count).mapNotNull { i ->
+                    val la = lats[i] ?: return@mapNotNull null
+                    val lo = lons[i] ?: return@mapNotNull null
+                    HomeAddressSuggestion("nom:$i:$la:$lo", names[i], la, lo)
+                }
+            } finally {
+                conn.disconnect()
             }
         } catch (e: CancellationException) {
             throw e

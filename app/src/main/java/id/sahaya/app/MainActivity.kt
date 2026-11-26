@@ -547,6 +547,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
             onPause = { context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
         var criticalContactAlert by remember { mutableStateOf<Pair<Int, EmergencyContact>?>(null) }
+        var criticalAutoStatus by remember { mutableStateOf<AutoEmailResult?>(null) }
         var lastCriticalScore by remember { mutableStateOf<Int?>(null) }
         val liveScore = fatigue.result.parts.score
         LaunchedEffect(liveScore) {
@@ -554,8 +555,10 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                 val contact = EmergencyContactStore.read(context)
                 if (contact.isActive) {
                     lastCriticalScore = liveScore
-                    postCriticalFatigueNotification(context, liveScore, contact)
+                    criticalAutoStatus = null
                     criticalContactAlert = liveScore to contact
+                    postCriticalFatigueNotification(context, liveScore, contact)
+                    criticalAutoStatus = sendAutomaticFatigueEmail(contact.email, contact.name.ifBlank { contact.relation }, p.name, liveScore)
                 }
             } else if (liveScore == null || liveScore <= 90) {
                 lastCriticalScore = null
@@ -566,14 +569,20 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             if (testEmailSignal > 0) {
                 val saved = EmergencyContactStore.read(context)
                 val target = if (saved.hasContact) saved.copy(enabled = true)
-                else EmergencyContact("Keluarga", "Istri", "keluarga@contoh.id", enabled = true)
+                else EmergencyContact("Keluarga", "Istri", "", enabled = true)
                 val testScore = (liveScore ?: 92).coerceAtLeast(91)
-                postCriticalFatigueNotification(context, testScore, target)
+                criticalAutoStatus = null
                 criticalContactAlert = testScore to target
+                postCriticalFatigueNotification(context, testScore, target)
+                criticalAutoStatus = if (target.hasContact) {
+                    sendAutomaticFatigueEmail(target.email, target.name.ifBlank { target.relation }, p.name, testScore)
+                } else {
+                    AutoEmailResult(false, "Isi Email Orang Tercinta di Pengaturan terlebih dahulu untuk mengetes pengiriman otomatis.")
+                }
             }
         }
         criticalContactAlert?.let { (alertScore, contact) ->
-            CriticalFatigueContactSheet(p.name, alertScore, contact) { criticalContactAlert = null }
+            CriticalFatigueContactSheet(p.name, alertScore, contact, criticalAutoStatus) { criticalContactAlert = null }
         }
         if (tab == 0) {
             val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }

@@ -619,82 +619,228 @@ internal fun DevFatigueScreen(close: () -> Unit) {
     editingWaypointIndex?.let { index ->
         val letter = ('A' + index).toString()
         val existing = DevFatigueState.waypoints.getOrNull(index)
+        val fallbackAnchor = existing?.let { com.google.android.gms.maps.model.LatLng(it.lat, it.lon) }
+            ?: DevFatigueState.waypoints.lastOrNull()?.let { com.google.android.gms.maps.model.LatLng(it.lat, it.lon) }
+            ?: com.google.android.gms.maps.model.LatLng(BOGOR_LAT, BOGOR_LON)
         var query by remember(index) { mutableStateOf(existing?.name.orEmpty()) }
+        var pickedLat by remember(index) { mutableStateOf(existing?.lat) }
+        var pickedLon by remember(index) { mutableStateOf(existing?.lon) }
+        var cameraTarget by remember(index) { mutableStateOf(fallbackAnchor) }
         var results by remember(index) { mutableStateOf(emptyList<HomeAddressSuggestion>()) }
         var searching by remember(index) { mutableStateOf(false) }
+        var suppressAuto by remember(index) { mutableStateOf(false) }
         var err by remember(index) { mutableStateOf("") }
-        AlertDialog(
+
+        LaunchedEffect(query) {
+            if (suppressAuto) {
+                suppressAuto = false
+                return@LaunchedEffect
+            }
+            val q = query.trim()
+            if (q.length < 3) {
+                results = emptyList()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(400)
+            searching = true
+            try {
+                results = lookup.search(q)
+                err = if (results.isEmpty()) "Tempat belum ditemukan. Coba kata kunci lain atau ketuk peta langsung." else ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                results = emptyList()
+            } finally {
+                searching = false
+            }
+        }
+
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { editingWaypointIndex = null },
-            title = { Txt("Pilih Tempat Titik $letter", 18, true) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it.take(120) },
-                        label = { Txt("Cari nama tempat di Bogor") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
-                            TextButton(
-                                enabled = query.trim().length >= 2 && !searching,
-                                onClick = {
-                                    searching = true
-                                    err = ""
-                                    scope.launch {
-                                        try {
-                                            results = lookup.search(query.trim())
-                                            if (results.isEmpty()) err = "Tempat tidak ditemukan."
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            err = "Pencarian gagal."
-                                        } finally {
-                                            searching = false
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = OnboardingFog) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TextButton(onClick = { editingWaypointIndex = null }) { Txt("‹ Batal", 14, true) }
+                        Txt("Pilih Titik $letter di Peta", 17, true)
+                        Spacer(Modifier.width(56.dp))
+                    }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it.take(120) },
+                            label = { Txt("Cari tempat di Bogor (mis. IPB Dramaga)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = {
+                                TextButton(
+                                    enabled = query.trim().length >= 2 && !searching,
+                                    onClick = {
+                                        searching = true
+                                        err = ""
+                                        scope.launch {
+                                            try {
+                                                val found = lookup.search(query.trim())
+                                                results = found
+                                                if (found.isEmpty()) {
+                                                    err = "Tempat tidak ditemukan. Ketuk peta langsung untuk menaruh titik."
+                                                } else {
+                                                    val pos = lookup.locate(found.first())
+                                                    if (pos != null) {
+                                                        pickedLat = pos.latitude
+                                                        pickedLon = pos.longitude
+                                                        cameraTarget = pos
+                                                        suppressAuto = true
+                                                        query = found.first().label.substringBefore(',').trim().ifBlank { found.first().label }
+                                                        results = emptyList()
+                                                    }
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                err = "Pencarian gagal. Ketuk peta langsung."
+                                            } finally {
+                                                searching = false
+                                            }
                                         }
-                                    }
-                                },
-                            ) { Txt(if (searching) "..." else "Cari", 12, true, OnboardingGreen) }
-                        },
-                    )
-                    if (err.isNotBlank()) Txt(err, 12, color = Color(0xFF9A2D22))
-                    results.forEach { suggestion ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable {
-                                    searching = true
-                                    scope.launch {
-                                        try {
-                                            val pos = lookup.locate(suggestion)
-                                            if (pos != null) {
-                                                val wp = DevWaypoint(suggestion.label.substringBefore(',').trim().ifBlank { suggestion.label }, pos.latitude, pos.longitude)
-                                                val list = DevFatigueState.waypoints.toMutableList()
-                                                if (index < list.size) list[index] = wp else list.add(wp)
-                                                DevFatigueState.waypoints = list
-                                                editingWaypointIndex = null
-                                            } else err = "Koordinat belum tersedia."
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            err = "Gagal memuat lokasi."
-                                        } finally {
-                                            searching = false
+                                    },
+                                ) { Txt(if (searching) "..." else "Cari", 12, true, OnboardingGreen) }
+                            },
+                        )
+                        if (err.isNotBlank()) Txt(err, 12, color = Color(0xFF9A2D22))
+                        if (results.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, Color(0xFFD7E4D9)),
+                                shadowElevation = 3.dp,
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    results.take(4).forEachIndexed { idx, suggestion ->
+                                        if (idx > 0) HorizontalDivider(color = Color(0xFFE9EEEB))
+                                        Row(
+                                            Modifier.fillMaxWidth()
+                                                .clickable {
+                                                    searching = true
+                                                    scope.launch {
+                                                        try {
+                                                            val pos = lookup.locate(suggestion)
+                                                            if (pos != null) {
+                                                                pickedLat = pos.latitude
+                                                                pickedLon = pos.longitude
+                                                                cameraTarget = pos
+                                                                suppressAuto = true
+                                                                query = suggestion.label.substringBefore(',').trim().ifBlank { suggestion.label }
+                                                                results = emptyList()
+                                                                err = ""
+                                                            } else err = "Koordinat belum tersedia."
+                                                        } catch (e: CancellationException) {
+                                                            throw e
+                                                        } catch (_: Exception) {
+                                                            err = "Gagal memuat lokasi."
+                                                        } finally {
+                                                            searching = false
+                                                        }
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            NavGlyph(3, OnboardingGreen)
+                                            Txt(suggestion.label, 13, modifier = Modifier.weight(1f), max = 2)
                                         }
                                     }
                                 }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            NavGlyph(3, OnboardingGreen)
-                            Txt(suggestion.label, 13, modifier = Modifier.weight(1f), max = 2)
+                            }
+                        }
+                        Txt("Pilih dari saran atau ketuk langsung di peta. Rute akan otomatis mengikuti jalan raya.", 11, color = Color(0xFF4F6255))
+                    }
+                    Gap(6)
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        if (context.googleMapsReady()) {
+                            val camera = com.google.maps.android.compose.rememberCameraPositionState {
+                                position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(cameraTarget, 15f)
+                            }
+                            LaunchedEffect(cameraTarget) {
+                                camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(cameraTarget, 15f))
+                            }
+                            com.google.maps.android.compose.GoogleMap(
+                                modifier = Modifier.fillMaxSize(),
+                                cameraPositionState = camera,
+                                onMapClick = { latLng ->
+                                    pickedLat = latLng.latitude
+                                    pickedLon = latLng.longitude
+                                    if (query.isBlank()) query = "Titik $letter"
+                                    results = emptyList()
+                                    err = ""
+                                },
+                                uiSettings = com.google.maps.android.compose.MapUiSettings(mapToolbarEnabled = false),
+                            ) {
+                                val existingLine = DevFatigueState.routedPath.takeIf { it.size >= 2 }
+                                    ?: DevFatigueState.waypoints.map { it.lat to it.lon }
+                                if (existingLine.size >= 2) {
+                                    com.google.maps.android.compose.Polyline(
+                                        points = existingLine.map { com.google.android.gms.maps.model.LatLng(it.first, it.second) },
+                                        color = Color(0xFF1BA75F),
+                                        width = 9f,
+                                    )
+                                }
+                                if (pickedLat != null && pickedLon != null) {
+                                    val pinPos = com.google.android.gms.maps.model.LatLng(pickedLat!!, pickedLon!!)
+                                    com.google.maps.android.compose.Marker(
+                                        state = com.google.maps.android.compose.rememberUpdatedMarkerState(pinPos),
+                                        title = query.ifBlank { "Titik $letter" },
+                                        icon = com.google.android.gms.maps.model.BitmapDescriptorFactory.defaultMarker(
+                                            com.google.android.gms.maps.model.BitmapDescriptorFactory.HUE_GREEN
+                                        ),
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Txt("Google Maps belum tersedia.", 13)
+                            }
+                        }
+                    }
+                    Surface(color = Color.White, shadowElevation = 6.dp) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (pickedLat != null && pickedLon != null) {
+                                Txt(
+                                    "Titik $letter: ${query.ifBlank { "Titik $letter" }} (${String.format(Locale.US, "%.4f", pickedLat)}, ${String.format(Locale.US, "%.4f", pickedLon)})",
+                                    12,
+                                    true,
+                                    OnboardingGreen,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    val la = pickedLat ?: return@Button
+                                    val lo = pickedLon ?: return@Button
+                                    val wp = DevWaypoint(query.trim().ifBlank { "Titik $letter" }, la, lo)
+                                    val list = DevFatigueState.waypoints.toMutableList()
+                                    if (index < list.size) list[index] = wp else list.add(wp)
+                                    DevFatigueState.waypoints = list
+                                    editingWaypointIndex = null
+                                },
+                                enabled = pickedLat != null && pickedLon != null,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22B55E), contentColor = Color.White),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Txt("Simpan Titik $letter & Ikuti Jalan", 14, true, if (pickedLat != null) Color.White else Color(0xFF465A4C))
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { editingWaypointIndex = null }) { Txt("Tutup", 13, true) }
-            },
-        )
+            }
+        }
     }
 }
 

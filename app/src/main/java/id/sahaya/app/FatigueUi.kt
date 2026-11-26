@@ -368,6 +368,16 @@ internal fun rideDuration(minutes: Double?): String {
     }
 }
 
+internal fun estimateHydrationMl(rideMinutes: Double, hotMinutes: Double): Int {
+    val safeRide = rideMinutes.coerceAtLeast(0.0)
+    val safeHot = hotMinutes.coerceIn(0.0, safeRide)
+    val normalHours = (safeRide - safeHot) / 60.0
+    val hotHours = safeHot / 60.0
+    val rawMl = 2000.0 + (normalHours * 150.0) + (hotHours * 400.0)
+    val rounded = (kotlin.math.round(rawMl / 50.0) * 50.0).toInt()
+    return rounded.coerceIn(2000, 4500)
+}
+
 internal fun buildDriverRecommendations(
     result: FatigueResult?,
     rideMinutes: Double?,
@@ -375,20 +385,23 @@ internal fun buildDriverRecommendations(
     pm25: Double?,
 ): List<Triple<String, String, String>> {
     val score = result?.parts?.score ?: 0
-    val hotMin = result?.hotMinutes ?: 0.0
-    val hydration = if (hotMin >= 45.0) {
-        Triple(
-            "💧",
-            "Cukupi kebutuhan cairan",
-            "Kamu berkendara ${rideDuration(hotMin)} di cuaca panas. Minum air putih secara bertahap agar tubuh tetap bugar.",
-        )
-    } else {
-        Triple(
-            "💧",
-            "Jaga hidrasi selama narik",
-            "Biasakan minum segelas air putih setiap 1–2 jam saat menepi agar konsentrasi tetap terjaga.",
-        )
-    }
+    val rideMin = (rideMinutes ?: result?.rideMinutes ?: 0.0).coerceAtLeast(0.0)
+    val hotMin = (result?.hotMinutes ?: 0.0).coerceAtLeast(0.0)
+    val targetMl = estimateHydrationMl(rideMin, hotMin)
+    val targetLiters = String.format(Locale.forLanguageTag("id-ID"), "%.1f", targetMl / 1000.0)
+    val mlLabel = java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(targetMl)
+    val perSip = if (hotMin >= 45.0) "±250 ml tiap 45–60 menit" else "±200 ml tiap 1–2 jam"
+    val hydration = Triple(
+        "💧",
+        "Target minum hari ini: ±$targetLiters L ($mlLabel ml)",
+        if (hotMin >= 45.0) {
+            "Perkiraan termasuk tambahan untuk ${rideDuration(rideMin)} berkendara (${rideDuration(hotMin)} di cuaca panas). Minum $perSip saat menepi."
+        } else if (rideMin > 0.0) {
+            "Perkiraan kebutuhan cairan untuk ${rideDuration(rideMin)} berkendara hari ini. Minum $perSip saat menepi."
+        } else {
+            "Kebutuhan dasar harian ±2,0 L (2.000 ml). Siapkan botol minum sebelum mulai narik."
+        },
+    )
     val tomorrowStart = when {
         score >= 65 -> Triple(
             "🌤️",

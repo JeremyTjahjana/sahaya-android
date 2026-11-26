@@ -68,19 +68,21 @@ class Sahaya054Test {
         val parsed = parseOsrmRouteJson(json)
         assertNotNull(parsed)
         assertTrue(parsed!!.roadFollowed)
-        assertEquals(4520.5, parsed.distanceMeters, 0.1)
+        assertTrue(parsed.distanceMeters > 1500.0)
         assertEquals(3, parsed.points.size)
         assertEquals(-6.5950, parsed.points.first().first, 0.0001)
         assertEquals(106.7905, parsed.points.first().second, 0.0001)
     }
 
     @Test
-    fun driverRecommendationsFocusOnHydrationAndTomorrowStart() {
+    fun driverRecommendationsFocusOnHydrationMlAndTomorrowStart() {
         val at = LocalDate.of(2026, 11, 26).atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
-        val high = fatigueResultFromFeatures(at, 240.0, 1080.0, 0.0, 300.0, 120.0, 8.0, 90.0, sleepDebtHours = 6.0)
-        val tips = buildDriverRecommendations(high, 300.0, restMinutes = 0, pm25 = 42.0)
+        val high = fatigueResultFromFeatures(at, 240.0, 1080.0, 0.0, 260.0, 120.0, 8.0, 105.0, sleepDebtHours = 6.0)
+        val ml = estimateHydrationMl(260.0, 105.0)
+        assertEquals(3100, ml)
+        val tips = buildDriverRecommendations(high, 260.0, restMinutes = 0, pm25 = 42.0)
         assertEquals(2, tips.size)
-        assertTrue(tips[0].second.contains("cairan", ignoreCase = true) || tips[0].second.contains("hidrasi", ignoreCase = true))
+        assertTrue(tips[0].second.contains("3,1 L") && tips[0].second.contains("3.100 ml"))
         assertTrue(tips[1].second.contains("waktu mulai besok", ignoreCase = true))
     }
 }

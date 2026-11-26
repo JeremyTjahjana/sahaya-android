@@ -1,12 +1,13 @@
 package id.sahaya.app
 
 internal const val TRIP_REST_MS = 10_800_000L
-internal const val MAX_CAPTURE_ACCURACY_METERS = 65f
+internal const val MAX_CAPTURE_ACCURACY_METERS = 50f
+internal const val MAX_POINT_ACCURACY_METERS = 45f
 internal const val MAX_FIX_AGE_MS = 60_000L
 internal const val MAX_CONTINUOUS_GAP_MS = 90_000L
 internal const val MAX_FATIGUE_CHUNK_MS = 45_000L
-internal const val MIN_SAVE_DISTANCE_METERS = 20.0
-internal const val MIN_SAVE_INTERVAL_MS = 3_000L
+internal const val MIN_SAVE_DISTANCE_METERS = 30.0
+internal const val MIN_SAVE_INTERVAL_MS = 4_000L
 
 internal data class TripFix(val wall: Long, val elapsed: Long, val lat: Double, val lon: Double,
     val accuracy: Float, val dayKey: String, val speedMps: Float? = null)
@@ -53,15 +54,18 @@ internal fun captureStep(state: CaptureState, fix: TripFix?, nowElapsed: Long,
     val continuous = !state.breakBeforeNext && continuousTripPair(dt, meters)
     val splitDay = last != null && last.dayKey != fix.dayKey
     val newSegment = !continuous || splitDay
-    val dopplerMoving = fix.speedMps != null && fix.speedMps.isFinite() && fix.speedMps >= 1.8f && meters >= 5.0
-    val distanceThreshold = if (last != null) maxOf(minOf(last.accuracy, fix.accuracy) * 0.7f, dt * 0.0025f, 8f).toDouble() else Double.MAX_VALUE
+    val dopplerMoving = fix.speedMps != null && fix.speedMps.isFinite() && fix.speedMps >= 2.2f &&
+        meters >= maxOf(10.0, minOf(last?.accuracy ?: fix.accuracy, fix.accuracy) * 0.5)
+    val distanceThreshold = if (last != null) maxOf(last.accuracy, fix.accuracy, dt * 0.0028f, 15f).toDouble() else Double.MAX_VALUE
     val moving = continuous && last != null && (dopplerMoving || meters >= distanceThreshold)
     val total = state.activeMs + if (continuous) dt else 0
     val trigger = !state.notified && total >= TRIP_REST_MS
     val written = state.written
-    val minSaveMeters = maxOf(MIN_SAVE_DISTANCE_METERS, fix.accuracy * 0.75)
+    val minSaveMeters = maxOf(MIN_SAVE_DISTANCE_METERS, fix.accuracy * 1.25)
     val save = newSegment || written == null ||
-        (fix.elapsed - written.elapsed >= MIN_SAVE_INTERVAL_MS && distance(written, fix) >= minSaveMeters)
+        (moving && fix.accuracy <= MAX_POINT_ACCURACY_METERS &&
+            fix.elapsed - written.elapsed >= MIN_SAVE_INTERVAL_MS &&
+            distance(written, fix) >= minSaveMeters)
     return CaptureStep(state.copy(activeMs = total,
         movingMs = state.movingMs + if (moving) dt else 0,
         segment = state.segment + if (newSegment) 1 else 0,

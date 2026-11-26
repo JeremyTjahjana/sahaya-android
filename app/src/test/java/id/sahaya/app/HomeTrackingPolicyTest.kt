@@ -48,7 +48,7 @@ class HomeTrackingPolicyTest {
 
     @Test fun invalidStaleOutOfOrderAndOutlierBreakCandidate() {
         val first = step(HomeGateState(), 10_000, 120.0)
-        val invalid = listOf(null, fix(20_000, 140.0, 66f), fix(10_000, 140.0),
+        val invalid = listOf(null, fix(20_000, 140.0, 51f), fix(10_000, 140.0),
             fix(20_000, 800.0), fix(55_001, 140.0))
         invalid.forEach { candidate ->
             val now = if (candidate?.elapsed == 55_001L) 115_002L else 20_000L
@@ -58,10 +58,51 @@ class HomeTrackingPolicyTest {
         }
     }
 
-    @Test fun clearlyOutsideFixConfirmsImmediately() {
-        val result = step(HomeGateState(), 10_000, 180.0, accuracy = 10f)
-        assertTrue(result.record)
-        assertEquals(HomeSide.Outside, result.next.side)
+    @Test fun singleFarBounceOrPoorAccuracyNeverTriggersHomeDeparture() {
+        // One bounced fix at 200m must NOT trigger departure (requires 2 consecutive accurate fixes)
+        val singleBounce = step(HomeGateState(), 10_000, 200.0, accuracy = 10f)
+        assertFalse(singleBounce.record)
+        assertEquals(HomeSide.Unknown, singleBounce.next.side)
+        // Low-accuracy (40m > 35m) outside fixes must NOT trigger departure
+        val noisy1 = step(HomeGateState(), 10_000, 200.0, accuracy = 40f)
+        val noisy2 = step(noisy1.next, 20_000, 220.0, accuracy = 40f)
+        assertFalse(noisy1.record)
+        assertFalse(noisy2.record)
+        // Two consecutive accurate fixes (<= 35m) strictly outside 100m DO confirm departure
+        val confirmed = step(singleBounce.next, 20_000, 230.0, accuracy = 10f)
+        assertTrue(confirmed.record)
+        assertEquals(HomeSide.Outside, confirmed.next.side)
+    }
+
+    @Test fun stationaryGateBlocksIndoorJitterAndRelocksAfterTenMinutes() {
+        var s = StationaryGateState()
+        // Initial fix anchors at 0m; bouncing up to 90m stays blocked
+        listOf(0.0, 40.0, 85.0, 20.0, 90.0).forEachIndexed { idx, m ->
+            val res = stationaryGateStep(s, fix(idx * 10_000L, m, 10f), idx * 10_000L, distance)
+            assertFalse(res.allowTracking)
+            s = res.next
+        }
+        // Single bounce to 180m does NOT unlock
+        val bounce = stationaryGateStep(s, fix(50_000L, 180.0, 10f), 50_000L, distance)
+        assertFalse(bounce.allowTracking)
+        // Second consecutive accurate fix beyond 100m unlocks traveling
+        val departed = stationaryGateStep(bounce.next, fix(60_000L, 220.0, 10f), 60_000L, distance)
+        assertTrue(departed.allowTracking)
+        s = departed.next
+        // Staying within 100m of 220m for 9m50s stays unlocked
+        val at9m50 = stationaryGateStep(s, fix(60_000L + 590_000L, 260.0, 10f), 60_000L + 590_000L, distance)
+        assertTrue(at9m50.allowTracking)
+        assertFalse(at9m50.lockedNow)
+        // At 10 minutes within 100m -> locks back into 100m Stationary Anchor!
+        val at10m = stationaryGateStep(at9m50.next, fix(60_000L + STOP_MILLIS, 250.0, 10f), 60_000L + STOP_MILLIS, distance)
+        assertFalse(at10m.allowTracking)
+        assertTrue(at10m.lockedNow)
+        assertTrue(at10m.next.anchored)
+        // Needs 2 consecutive accurate fixes > 100m from 220m anchor to track again
+        val re1 = stationaryGateStep(at10m.next, fix(700_000L, 360.0, 10f), 700_000L, distance)
+        assertFalse(re1.allowTracking)
+        val re2 = stationaryGateStep(re1.next, fix(710_000L, 400.0, 10f), 710_000L, distance)
+        assertTrue(re2.allowTracking)
     }
 
     @Test fun confirmedOutsideSurvivesTransientBadFixAndGapWithoutReset() {

@@ -48,11 +48,13 @@ internal class DriveTracking : Service() {
     private var generation=""
     private var state=CaptureState()
     private var homeGate=HomeGateState()
+    private var stationaryGate=StationaryGateState()
     private var recordingAway=false
     private var homeRevision=""
     private var lowPowerStandby=false
     private var requestRegistered=false
     private var insideHomeSinceElapsed: Long?=null
+    private var stationaryLockedSinceElapsed: Long?=null
     private val stopWindow=StopWindow()
     private var timer: Job?=null
     private val callback=object: LocationCallback() {
@@ -145,7 +147,8 @@ internal class DriveTracking : Service() {
         }
         accepting=true; opening=false
         client=LocationServices.getFusedLocationProviderClient(this)
-        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null
+        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null; stationaryLockedSinceElapsed=null
+        stationaryGate=StationaryGateState()
         applyLocationRequest(lowPower = false, auto = auto)
         timer=scope.launch {
             while (isActive) {
@@ -156,10 +159,15 @@ internal class DriveTracking : Service() {
                         finish(TrackingStatus.Off)
                         return@send
                     }
+                    val now = SystemClock.elapsedRealtime()
                     val gated = HomeLocationStore.read(this@DriveTracking)?.gated == true
-                    val since = insideHomeSinceElapsed
-                    val shouldStandby = gated && !MainActivity.visible && homeGate.side == HomeSide.Inside &&
-                        since != null && SystemClock.elapsedRealtime() - since >= 120_000L
+                    val homeSince = insideHomeSinceElapsed
+                    val stationarySince = stationaryLockedSinceElapsed
+                    val homeStandby = gated && homeGate.side == HomeSide.Inside &&
+                        homeSince != null && now - homeSince >= 120_000L
+                    val stationaryStandby = stationaryGate.anchored &&
+                        stationarySince != null && now - stationarySince >= 120_000L
+                    val shouldStandby = !MainActivity.visible && (homeStandby || stationaryStandby)
                     if (shouldStandby != lowPowerStandby) {
                         applyLocationRequest(lowPower = shouldStandby)
                     }
@@ -229,6 +237,8 @@ internal class DriveTracking : Service() {
                 if (gate.next.side==HomeSide.Inside || !recordingAway) {
                     state=state.copy(last=null,written=null,breakBeforeNext=true)
                     stopWindow.reset()
+                    stationaryGate=StationaryGateState()
+                    stationaryLockedSinceElapsed=null
                 }
                 if (gate.next.side==HomeSide.Inside) {
                     recordingAway=false
@@ -237,10 +247,38 @@ internal class DriveTracking : Service() {
                 status.value=TrackingStatus.Waiting
                 return
             }
+            if (!recordingAway) {
+                // Just confirmed departure outside 100 m home radius — unlock stationary gate immediately.
+                stationaryGate=StationaryGateState(
+                    anchored = false,
+                    dwellAnchor = fix,
+                    dwellSinceElapsed = fix?.elapsed,
+                    newestElapsed = fix?.elapsed ?: -1L,
+                )
+                stationaryLockedSinceElapsed=null
+            }
             recordingAway=true
             insideHomeSinceElapsed=null
             if (lowPowerStandby) applyLocationRequest(lowPower = false)
         }
+        val stationaryAnchor = stationaryGate.anchor
+        if (stationaryGate.anchored && stationaryAnchor != null && fix != null &&
+            distance(stationaryAnchor, fix) > STATIONARY_LOCK_RADIUS_METERS * 0.75) {
+            stationaryLockedSinceElapsed=null
+            if (lowPowerStandby) applyLocationRequest(lowPower = false)
+        }
+        val stationary=stationaryGateStep(stationaryGate,fix,nowElapsed,distance)
+        stationaryGate=stationary.next
+        if (!stationary.allowTracking) {
+            if (stationary.lockedNow) {
+                state=state.copy(last=null,written=null,breakBeforeNext=true)
+            }
+            if (stationaryLockedSinceElapsed==null) stationaryLockedSinceElapsed=nowElapsed
+            status.value=TrackingStatus.Waiting
+            return
+        }
+        stationaryLockedSinceElapsed=null
+        if (lowPowerStandby) applyLocationRequest(lowPower = false)
         if (!ensureBucket(Instant.now())) return finish(TrackingStatus.Off)
         val activeBucket=bucket ?: return
         val next=captureStep(state,fix,nowElapsed,true,distance)
@@ -265,7 +303,8 @@ internal class DriveTracking : Service() {
     }
     private suspend fun finish(nextStatus: TrackingStatus) {
         accepting=false; opening=true; timer?.cancel()
-        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null
+        requestRegistered=false; lowPowerStandby=false; insideHomeSinceElapsed=null; stationaryLockedSinceElapsed=null
+        stationaryGate=StationaryGateState()
         client?.removeLocationUpdates(callback); client=null
         val ending=bucket
         val gen=generation

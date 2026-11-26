@@ -164,7 +164,33 @@ internal object DevFatigueState {
     var waypoints by mutableStateOf(DEFAULT_BOGOR_WAYPOINTS)
     var routedPath by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
     var routedDistanceMeters by mutableStateOf<Double?>(null)
+    var routedKey by mutableStateOf("")
+    var routedRoadFollowed by mutableStateOf(false)
+    var routingInProgress by mutableStateOf(false)
+    var routeFailed by mutableStateOf(false)
+    var routeRetryToken by mutableIntStateOf(0)
     var testHighFatigueEmailSignal by mutableIntStateOf(0)
+
+    fun hasCurrentRoadRoute(): Boolean =
+        routedRoadFollowed && routedPath.size >= 2 && routedKey == roadRouteCacheKey(waypoints)
+
+    fun applySolvedRoute(key: String, solved: RoadRouteResult) {
+        if (key != roadRouteCacheKey(waypoints)) return
+        routingInProgress = false
+        if (solved.roadFollowed && solved.points.size >= 2) {
+            routedKey = key
+            routedPath = solved.points
+            routedDistanceMeters = solved.distanceMeters
+            routedRoadFollowed = true
+            routeFailed = false
+        } else {
+            routedKey = ""
+            routedPath = emptyList()
+            routedDistanceMeters = null
+            routedRoadFollowed = false
+            routeFailed = true
+        }
+    }
 
     fun open(today: LocalDate) {
         day = today
@@ -205,13 +231,12 @@ internal object DevFatigueState {
     }
 
     fun syntheticLines(): List<List<Pair<Double, Double>>> =
-        if (enabled && syntheticTrackEnabled && waypoints.size >= 2) {
-            val path = routedPath.takeIf { it.size >= 2 } ?: waypoints.map { it.lat to it.lon }
-            listOf(path)
+        if (enabled && syntheticTrackEnabled && waypoints.size >= 2 && hasCurrentRoadRoute()) {
+            listOf(routedPath)
         } else emptyList()
 
     fun syntheticDistanceMeters(): Double =
-        routedDistanceMeters ?: devTrackDistanceMeters(waypoints)
+        if (hasCurrentRoadRoute()) (routedDistanceMeters ?: 0.0) else 0.0
 
     fun syntheticWaypoints(): List<DevWaypoint> =
         if (enabled && syntheticTrackEnabled) waypoints else emptyList()
@@ -259,7 +284,7 @@ internal object DevFatigueState {
                 date = targetDate,
                 sleepHours = (current.sleepMinutes ?: 0.0) / 60.0,
                 rideMinutes = appliedRideMinutes,
-                distanceMeters = if (syntheticTrackEnabled) devTrackDistanceMeters(waypoints) else 0.0,
+                distanceMeters = if (syntheticTrackEnabled) syntheticDistanceMeters() else 0.0,
                 score = current.parts.score ?: 0,
             )
         }
@@ -289,10 +314,14 @@ internal fun DevFatigueScreen(close: () -> Unit) {
     val today = remember { LocalDate.now(FATIGUE_WIB) }
     val lookup = remember(context) { AndroidHomeAddressLookup(context) }
     LaunchedEffect(today) { DevFatigueState.open(today) }
-    LaunchedEffect(DevFatigueState.waypoints) {
-        val solved = resolveRoadRoute(DevFatigueState.waypoints)
-        DevFatigueState.routedPath = solved.points
-        DevFatigueState.routedDistanceMeters = solved.distanceMeters
+    LaunchedEffect(DevFatigueState.waypoints, DevFatigueState.routeRetryToken) {
+        val wps = DevFatigueState.waypoints
+        val key = roadRouteCacheKey(wps)
+        if (DevFatigueState.hasCurrentRoadRoute()) return@LaunchedEffect
+        DevFatigueState.routingInProgress = true
+        DevFatigueState.routeFailed = false
+        val solved = resolveRoadRoute(wps)
+        DevFatigueState.applySolvedRoute(key, solved)
     }
     val draft = DevFatigueState.draft
     val calculation = remember(today, draft) { devFatigueCalculate(today, draft) }
@@ -470,7 +499,13 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Txt("Tampilkan Rute Sintetis di Kinerja", 14, true)
                     val totalKm = DevFatigueState.syntheticDistanceMeters() / 1000.0
-                    Txt("${DevFatigueState.waypoints.size} titik · Mengikuti jalan · ${kmFmt.format(totalKm)} km", 12, color = OnboardingGreen)
+                    val routeSubtitle = when {
+                        DevFatigueState.routingInProgress -> "${DevFatigueState.waypoints.size} titik · Menghitung rute jalan..."
+                        DevFatigueState.routeFailed -> "${DevFatigueState.waypoints.size} titik · Gagal memuat rute jalan (cek internet)"
+                        DevFatigueState.hasCurrentRoadRoute() -> "${DevFatigueState.waypoints.size} titik · Mengikuti jalan · ${kmFmt.format(totalKm)} km"
+                        else -> "${DevFatigueState.waypoints.size} titik · Siap mengikuti jalan"
+                    }
+                    Txt(routeSubtitle, 12, color = if (DevFatigueState.routeFailed) Color(0xFF9A2D22) else OnboardingGreen)
                 }
                 Switch(
                     checked = DevFatigueState.syntheticTrackEnabled,
@@ -510,6 +545,13 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                         }
                     }
                 }
+            }
+            if (DevFatigueState.routeFailed) {
+                OutlinedButton(
+                    onClick = { DevFatigueState.routeRetryToken++ },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Txt("Muat ulang rute mengikuti jalan", 12, true, OnboardingGreen) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (DevFatigueState.waypoints.size < 8) {
@@ -783,8 +825,7 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                                 },
                                 uiSettings = com.google.maps.android.compose.MapUiSettings(mapToolbarEnabled = false),
                             ) {
-                                val existingLine = DevFatigueState.routedPath.takeIf { it.size >= 2 }
-                                    ?: DevFatigueState.waypoints.map { it.lat to it.lon }
+                                val existingLine = if (DevFatigueState.hasCurrentRoadRoute()) DevFatigueState.routedPath else emptyList()
                                 if (existingLine.size >= 2) {
                                     com.google.maps.android.compose.Polyline(
                                         points = existingLine.map { com.google.android.gms.maps.model.LatLng(it.first, it.second) },

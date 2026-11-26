@@ -43,22 +43,27 @@ class TripCapturePolicyTest {
         assertEquals(10_000L, b.next.activeMs)
     }
 
-    @Test fun routePointSavesAfterTwentyMetersAndAdaptsToAccuracy() {
+    @Test fun routePointRequiresMovingAndAdaptsToAccuracy() {
         val first = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
         assertNotNull(first.point)
-        val smallJitter = captureStep(first.next, fix(5_000), 5_000, true) { _, _ -> 19.0 }
-        assertNull(smallJitter.point)
-        val moved = captureStep(smallJitter.next, fix(10_000), 10_000, true) { _, _ -> 20.0 }
+        // Stationary bounce (moving == false because 25m < 30m accuracy) NEVER saves a point!
+        val stationaryBounce = captureStep(first.next, fix(11_000).copy(accuracy = 30f), 11_000, true) { _, _ -> 25.0 }
+        assertEquals(0L, stationaryBounce.next.movingMs)
+        assertNull(stationaryBounce.point)
+        // Genuine movement >= 30m & moving == true saves smoothly
+        val moved = captureStep(stationaryBounce.next, fix(21_000), 21_000, true) { _, _ -> 35.0 }
+        assertEquals(10_000L, moved.next.movingMs)
         assertNotNull(moved.point)
-        val noisyStanding = captureStep(moved.next, fix(15_000).copy(accuracy = 50f), 15_000, true) { _, _ -> 30.0 }
-        assertNull(noisyStanding.point)
-        val noisyMoved = captureStep(noisyStanding.next, fix(20_000).copy(accuracy = 50f), 20_000, true) { _, _ -> 38.0 }
+        // High-accuracy-noise (40m) requires >= 50m (1.25 * 40m) before saving next point
+        val noisySmall = captureStep(moved.next, fix(31_000).copy(accuracy = 40f), 31_000, true) { _, _ -> 42.0 }
+        assertNull(noisySmall.point)
+        val noisyMoved = captureStep(noisySmall.next, fix(41_000).copy(accuracy = 40f), 41_000, true) { _, _ -> 55.0 }
         assertNotNull(noisyMoved.point)
     }
 
     @Test fun noisyAccuracyFixIsIgnoredWithoutBreakingSegment() {
         val a = captureStep(CaptureState(), fix(1_000), 1_000, true) { _, _ -> 0.0 }
-        val noisy = captureStep(a.next, fix(6_000).copy(accuracy = 80f), 6_000, true) { _, _ -> 40.0 }
+        val noisy = captureStep(a.next, fix(6_000).copy(accuracy = 65f), 6_000, true) { _, _ -> 40.0 }
         assertNull(noisy.point)
         assertNull(noisy.accepted)
         assertEquals(a.next, noisy.next)
@@ -69,9 +74,9 @@ class TripCapturePolicyTest {
         assertNotNull(b.point)
     }
 
-    @Test fun urbanAccuracyUpTo65mIsAccepted() {
-        val a = captureStep(CaptureState(), fix(1_000).copy(accuracy = 60f), 1_000, true) { _, _ -> 0.0 }
-        val b = captureStep(a.next, fix(11_000).copy(accuracy = 65f), 11_000, true) { _, _ -> 60.0 }
+    @Test fun urbanAccuracyUpTo50mIsAccepted() {
+        val a = captureStep(CaptureState(), fix(1_000).copy(accuracy = 45f), 1_000, true) { _, _ -> 0.0 }
+        val b = captureStep(a.next, fix(11_000).copy(accuracy = 50f), 11_000, true) { _, _ -> 60.0 }
         assertEquals(a.next.segment, b.next.segment)
         assertEquals(10_000L, b.next.activeMs)
         assertEquals(10_000L, b.next.movingMs)

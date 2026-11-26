@@ -64,7 +64,7 @@ class Sahaya054Test {
 
     @Test
     fun parseOsrmRoadRouteExtractsPointsAndDistance() {
-        val json = """{"code":"Ok","routes":[{"distance":4520.5,"geometry":{"type":"LineString","coordinates":[[106.7905,-6.5950],[106.7950,-6.5960],[106.8071,-6.6012]]}}]}"""
+        val json = """{"code":"Ok","routes":[{"distance":4520.5,"geometry":{"type":"LineString","coordinates":[ [106.7905, -6.5950], [106.7950, -6.5960], [106.8071, -6.6012] ]}}]}"""
         val parsed = parseOsrmRouteJson(json)
         assertNotNull(parsed)
         assertTrue(parsed!!.roadFollowed)
@@ -72,6 +72,45 @@ class Sahaya054Test {
         assertEquals(3, parsed.points.size)
         assertEquals(-6.5950, parsed.points.first().first, 0.0001)
         assertEquals(106.7905, parsed.points.first().second, 0.0001)
+    }
+
+    @Test
+    fun parseValhallaPolyline6AndNeverDrawsUnresolvedStraightLines() {
+        // Encode two Bogor coordinates at precision 1e6: (-6.595038, 106.790555) -> (-6.597629, 106.799568)
+        fun encode6(pts: List<Pair<Double, Double>>): String {
+            var prevLat = 0; var prevLon = 0
+            val sb = StringBuilder()
+            fun emit(v: Int) {
+                var n = if (v < 0) (v shl 1).inv() else (v shl 1)
+                while (n >= 0x20) { sb.append(((0x20 or (n and 0x1f)) + 63).toChar()); n = n ushr 5 }
+                sb.append((n + 63).toChar())
+            }
+            pts.forEach { (la, lo) ->
+                val il = kotlin.math.round(la * 1_000_000.0).toInt()
+                val io = kotlin.math.round(lo * 1_000_000.0).toInt()
+                emit(il - prevLat); emit(io - prevLon)
+                prevLat = il; prevLon = io
+            }
+            return sb.toString()
+        }
+        val expected = listOf(-6.595038 to 106.790555, -6.597629 to 106.799568)
+        val encoded = encode6(expected).replace("\\", "\\\\").replace("\"", "\\\"")
+        val json = """{"trip":{"legs":[{"shape":"$encoded"}]}}"""
+        val parsed = parseValhallaRouteJson(json)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.roadFollowed)
+        assertEquals(2, parsed.points.size)
+        assertEquals(-6.595038, parsed.points[0].first, 0.00001)
+        assertEquals(106.799568, parsed.points[1].second, 0.00001)
+
+        // DevFatigueState must NEVER fall back to straight lines when road route is unresolved
+        DevFatigueState.enabled = true
+        DevFatigueState.syntheticTrackEnabled = true
+        DevFatigueState.waypoints = DEFAULT_BOGOR_WAYPOINTS
+        DevFatigueState.applySolvedRoute(roadRouteCacheKey(DEFAULT_BOGOR_WAYPOINTS), RoadRouteResult(emptyList(), 0.0, false))
+        assertTrue(DevFatigueState.syntheticLines().isEmpty())
+        assertTrue(DevFatigueState.routeFailed)
+        DevFatigueState.enabled = false
     }
 
     @Test

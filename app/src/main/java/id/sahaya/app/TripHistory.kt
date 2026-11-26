@@ -124,14 +124,17 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
         ?: snapshots.lastOrNull()?.score
     val devDay = DevFatigueState.historyForDate(LocalDate.parse(today))
     val devTrackActive = DevFatigueState.enabled && DevFatigueState.syntheticTrackEnabled && today == currentDate.toString() && DevFatigueState.waypoints.size >= 2
-    LaunchedEffect(devTrackActive, DevFatigueState.waypoints) {
-        if (devTrackActive) {
-            val solved = resolveRoadRoute(DevFatigueState.waypoints)
-            DevFatigueState.routedPath = solved.points
-            DevFatigueState.routedDistanceMeters = solved.distanceMeters
+    LaunchedEffect(devTrackActive, DevFatigueState.waypoints, DevFatigueState.routeRetryToken) {
+        if (devTrackActive && !DevFatigueState.hasCurrentRoadRoute()) {
+            val wps = DevFatigueState.waypoints
+            val key = roadRouteCacheKey(wps)
+            DevFatigueState.routingInProgress = true
+            DevFatigueState.routeFailed = false
+            val solved = resolveRoadRoute(wps)
+            DevFatigueState.applySolvedRoute(key, solved)
         }
     }
-    val lines = remember(points, devTrackActive, DevFatigueState.waypoints, DevFatigueState.routedPath) {
+    val lines = remember(points, devTrackActive, DevFatigueState.waypoints, DevFatigueState.routedPath, DevFatigueState.routedKey, DevFatigueState.routedRoadFollowed) {
         if (devTrackActive) DevFatigueState.syntheticLines() else tripLines(points)
     }
     val mapWaypoints = if (devTrackActive) DevFatigueState.syntheticWaypoints() else emptyList()
@@ -161,10 +164,22 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
             key(today, attempt) { SahayaGoogleMap(0, { mapReady=true; mapError=false }, { mapError=true }, emptyList(), {}, Modifier.fillMaxSize(),
                 location = location.takeIf { lines.isEmpty() },
                 lines = lines,
-                routeMarker = if (devTrackActive) DevFatigueState.waypoints.lastOrNull()?.let { it.lat to it.lon } else points.lastOrNull()?.let { it.lat to it.lon },
+                routeMarker = if (devTrackActive) {
+                    DevFatigueState.routedPath.takeIf { DevFatigueState.hasCurrentRoadRoute() }?.lastOrNull()
+                        ?: DevFatigueState.waypoints.lastOrNull()?.let { it.lat to it.lon }
+                } else points.lastOrNull()?.let { it.lat to it.lon },
                 waypoints = emptyList()) }
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Start) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TripPill(if (today == currentDate.toString()) "Hari Ini · $dayName" else dayName, 15) { history = true }
+                if (devTrackActive && DevFatigueState.routingInProgress) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 4.dp) {
+                        Txt("Menghitung rute jalan...", 11, true, OnboardingGreen, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                } else if (devTrackActive && DevFatigueState.routeFailed) {
+                    Surface(onClick = { DevFatigueState.routeRetryToken++ }, shape = CircleShape, color = Color.White, shadowElevation = 4.dp) {
+                        Txt("Rute jalan gagal · Coba lagi", 11, true, Color(0xFF9A2D22), modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
             }
             if (mapError) TextButton(onClick={ attempt++; mapError=false; mapReady=false }, modifier=Modifier.align(Alignment.Center).background(Color.White, CircleShape)) { Txt("Peta belum dimuat · Coba lagi", 12, true) }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=12.dp).padding(bottom=38.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {

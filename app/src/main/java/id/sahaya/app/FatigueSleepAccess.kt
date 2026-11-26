@@ -26,9 +26,15 @@ internal data class FatigueSleep(
 internal fun normalizeFatigueSleep(records: List<FatigueSleepSession>, at: Instant): FatigueSleep {
     val window = FatigueSpan(at.minusSeconds(86_400), at)
     val complete = records.filter { it.span.end <= at }.distinct()
-    val stages = complete.flatMap { session -> session.stages.mapNotNull { stage ->
-        stage.span.intersect(session.span)?.let { stage.copy(span = it) }
-    } }
+    val stages = complete.flatMap { session ->
+        if (session.stages.isEmpty()) {
+            listOf(FatigueSleepStage(session.span, sleeping = true))
+        } else {
+            session.stages.mapNotNull { stage ->
+                stage.span.intersect(session.span)?.let { stage.copy(span = it) }
+            }
+        }
+    }
     val asleep = unionFatigueSpans(stages.filter { it.sleeping }.map { it.span })
     val awake = unionFatigueSpans(stages.filterNot { it.sleeping }.map { it.span })
     val coverage = unionFatigueSpans(asleep + awake)
@@ -81,7 +87,9 @@ internal suspend fun fatigueSleepRecords(context: Context, at: Instant): List<Sl
 
 internal fun fatigueSleepForSource(records: List<SleepSessionRecord>, source: String?, at: Instant): FatigueSleep {
     val bySource = records.groupBy { it.metadata.dataOrigin.packageName }
-    val chosen = source ?: bySource.keys.singleOrNull() ?: return FatigueSleep()
+    val chosen = source?.takeIf { it in bySource }
+        ?: bySource.maxByOrNull { (_, list) -> list.maxOfOrNull { it.endTime } ?: Instant.EPOCH }?.key
+        ?: return FatigueSleep()
     val sessions = bySource[chosen].orEmpty().map { row ->
         FatigueSleepSession(FatigueSpan(row.startTime, row.endTime), row.stages.mapNotNull { stage ->
             val sleeping = when (stage.stage) {
@@ -95,6 +103,52 @@ internal fun fatigueSleepForSource(records: List<SleepSessionRecord>, source: St
         })
     }
     return normalizeFatigueSleep(sessions, at)
+}
+
+internal object ManualSleepStore {
+    private const val K_DAY = "manual_sleep_day"
+    private const val K_START = "manual_sleep_start"
+    private const val K_END = "manual_sleep_end"
+
+    fun save(context: Context, sleepText: String, wakeText: String, today: java.time.LocalDate = java.time.LocalDate.now(FATIGUE_WIB)) {
+        context.getSharedPreferences("work", Context.MODE_PRIVATE).edit()
+            .putString(K_DAY, today.toString())
+            .putString(K_START, sleepText.trim())
+            .putString(K_END, wakeText.trim())
+            .apply()
+    }
+
+    fun readRaw(context: Context): Pair<String, String>? {
+        val prefs = context.getSharedPreferences("work", Context.MODE_PRIVATE)
+        val s = prefs.getString(K_START, null)?.takeIf { it.isNotBlank() } ?: return null
+        val e = prefs.getString(K_END, null)?.takeIf { it.isNotBlank() } ?: return null
+        return s to e
+    }
+
+    fun readFor(context: Context, at: Instant): FatigueSleep? {
+        val prefs = context.getSharedPreferences("work", Context.MODE_PRIVATE)
+        val dayStr = prefs.getString(K_DAY, null) ?: return null
+        val savedDay = runCatching { java.time.LocalDate.parse(dayStr) }.getOrNull() ?: return null
+        val today = at.atZone(FATIGUE_WIB).toLocalDate()
+        if (savedDay != today && savedDay != today.minusDays(1)) return null
+        val startRaw = prefs.getString(K_START, null) ?: return null
+        val endRaw = prefs.getString(K_END, null) ?: return null
+        fun parseClock(raw: String): java.time.LocalTime? {
+            val parts = raw.trim().replace('.', ':').split(':')
+            if (parts.size != 2) return null
+            val h = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+            val m = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+            return java.time.LocalTime.of(h, m)
+        }
+        val sleepTime = parseClock(startRaw) ?: return null
+        val wakeTime = parseClock(endRaw) ?: return null
+        if (sleepTime == wakeTime) return null
+        val wake = savedDay.atTime(wakeTime).atZone(FATIGUE_WIB).toInstant().let { if (it > at) it.minusSeconds(86_400) else it }
+        val sleep = wake.atZone(FATIGUE_WIB).toLocalDate().atTime(sleepTime).atZone(FATIGUE_WIB).toInstant()
+            .let { if (it >= wake) it.minusSeconds(86_400) else it }
+        val span = FatigueSpan(sleep, wake).intersect(FatigueSpan(at.minusSeconds(86_400), at)) ?: return null
+        return FatigueSleep(listOf(span), wake)
+    }
 }
 
 class FatiguePrivacyActivity : Activity() {

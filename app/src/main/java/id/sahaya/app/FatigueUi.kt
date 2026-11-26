@@ -111,7 +111,8 @@ internal fun rideDuration(minutes: Double?): String {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun FatigueDetailSheet(result: FatigueResult, breaks: List<FatigueBreak> = emptyList(),
-    close: () -> Unit, summary: () -> Unit, example: Boolean = false, onHowCalculated: (() -> Unit)? = null, extra: @Composable () -> Unit = {}) {
+    close: () -> Unit, summary: () -> Unit, example: Boolean = false, onHowCalculated: (() -> Unit)? = null,
+    onSaveManualSleep: ((String, String) -> Unit)? = null, extra: @Composable () -> Unit = {}) {
     ModalBottomSheet(onDismissRequest = close, containerColor = Color.White, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp).padding(bottom=26.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -135,6 +136,30 @@ internal fun rideDuration(minutes: Double?): String {
                     Txt("Rehat terkonfirmasi: ${rest.toInt()} mnt", 15, true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Art(R.drawable.v3_helmet, Modifier.size(30.dp))
+                }
+            }
+            if (onSaveManualSleep != null && result.sleepMinutes == null) {
+                var sleepStart by remember { mutableStateOf("23.00") }
+                var sleepEnd by remember { mutableStateOf("05.30") }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = OnboardingFog,
+                    border = BorderStroke(1.dp, FatigueBorder),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Txt("Catat tidur terakhir (opsional)", 14, true)
+                        Txt("Data tidur Health Connect belum tersedia. Isi jam tidur semalam agar skor live terhitung lengkap.", 12, color = FatigueMuted)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TimePickerField("Mulai tidur", sleepStart, { sleepStart = it }, Modifier.weight(1f), separator = '.')
+                            TimePickerField("Bangun", sleepEnd, { sleepEnd = it }, Modifier.weight(1f), separator = '.')
+                        }
+                        Button(
+                            onClick = { onSaveManualSleep(sleepStart, sleepEnd) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OnboardingGreen, contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                        ) { Txt("Simpan Jam Tidur", 13, true, Color.White) }
+                    }
                 }
             }
             extra()

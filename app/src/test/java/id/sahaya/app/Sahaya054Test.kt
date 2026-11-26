@@ -85,4 +85,40 @@ class Sahaya054Test {
         assertTrue(tips[0].second.contains("3,1 L") && tips[0].second.contains("3.100 ml"))
         assertTrue(tips[1].second.contains("waktu mulai besok", ignoreCase = true))
     }
+
+    @Test
+    fun healthConnectSleepWithoutStagesIsAcceptedFor24hAnd7d() {
+        val at = LocalDate.of(2026, 11, 26).atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
+        val todaySleep = FatigueSleepSession(
+            FatigueSpan(
+                LocalDate.of(2026, 11, 25).atTime(23, 30).atZone(FATIGUE_WIB).toInstant(),
+                LocalDate.of(2026, 11, 26).atTime(5, 30).atZone(FATIGUE_WIB).toInstant(),
+            ),
+            stages = emptyList(),
+        )
+        val prevSleep = FatigueSleepSession(
+            FatigueSpan(
+                LocalDate.of(2026, 11, 24).atTime(23, 0).atZone(FATIGUE_WIB).toInstant(),
+                LocalDate.of(2026, 11, 25).atTime(4, 0).atZone(FATIGUE_WIB).toInstant(),
+            ),
+            stages = emptyList(),
+        )
+        val normalized = normalizeFatigueSleep(listOf(prevSleep, todaySleep), at)
+        assertNotNull(normalized.asleep)
+        assertEquals(360.0, normalized.asleep!!.sumOf { it.minutes }, 0.1)
+        assertEquals(todaySleep.span.end, normalized.wokeAt)
+        assertEquals(1, normalized.priorSleepMinutesByDay.size)
+        assertEquals(300.0, normalized.priorSleepMinutesByDay.first(), 0.1)
+    }
+
+    @Test
+    fun bogorForecastAreaCoversWideBogorAndOpenMeteoHeatParses() {
+        // IPB Dramaga (~8.5 km from Bogor center)
+        assertTrue(fatigueInForecastArea(-6.5596, 106.7261, 15f))
+        val sampleJson = """{"hourly":{"time":["2026-11-26T12:00","2026-11-26T13:00"],"temperature_2m":[32.4,33.1],"relative_humidity_2m":[68,65]}}"""
+        val slots = parseBogorHourlyHeatHistory(sampleJson)
+        assertEquals(2, slots.size)
+        assertEquals(32.4, slots[0].celsius, 0.01)
+        assertEquals(68.0, slots[0].rh, 0.01)
+    }
 }

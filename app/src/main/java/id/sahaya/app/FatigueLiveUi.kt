@@ -39,7 +39,8 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
         }
         val prefs = context.getSharedPreferences("work", Context.MODE_PRIVATE)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == TRACKING_ENABLED || key == FATIGUE_SLEEP_OPT_IN || key == FATIGUE_SLEEP_SOURCE || key == null) resume++
+            if (key == TRACKING_ENABLED || key == FATIGUE_SLEEP_OPT_IN || key == FATIGUE_SLEEP_SOURCE ||
+                key == "manual_sleep_day" || key == "manual_sleep_start" || key == "manual_sleep_end" || key == null) resume++
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         lifecycle.addObserver(observer)
@@ -48,45 +49,55 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
     }
     val empty = remember(resume, refresh) { FatigueLiveView(fatigueScore(FatigueInput(Instant.now()))) }
     val view by produceState(empty, refresh, resume, enabled, foreground) {
-        value = empty
-        if (!enabled || !foreground || !context.hasPreciseLocation()) return@produceState
+        if (!enabled || !foreground) return@produceState
         val prefs = context.getSharedPreferences("work", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(TRACKING_ENABLED, false)) return@produceState
+        val trackingOn = prefs.getBoolean(TRACKING_ENABLED, true) && context.hasPreciseLocation()
         val epoch = TripStore.epoch.get()
         try {
             val at = Instant.now()
-            val captured = TripStore.lock.withLock {
-                if (epoch != TripStore.epoch.get() || !context.hasPreciseLocation() || !prefs.getBoolean(TRACKING_ENABLED, false)) return@withLock null
+            val captured = if (trackingOn) TripStore.lock.withLock {
+                if (epoch != TripStore.epoch.get()) return@withLock null
                 val dao = TripDatabase.open(context).trips()
                 val from = at.minusSeconds(86400).toEpochMilli()
                 dao.fatigueIntervals(from, at.toEpochMilli()) to dao.fatigueBreaks(from, at.toEpochMilli())
-            } ?: return@produceState
-            val activity = fatigueRecordedActivity(captured.first, at)
-            val breaks = captured.second.mapNotNull { row ->
+            } else emptyList<FatigueCaptureInterval>() to emptyList()
+            val intervals = captured?.first.orEmpty()
+            val breakRows = captured?.second.orEmpty()
+            val activity = if (trackingOn) {
+                val raw = fatigueRecordedActivity(intervals, at)
+                if (raw.rides == null && intervals.isEmpty()) FatigueRecordedActivity(emptyList(), 0.0, false) else raw
+            } else FatigueRecordedActivity(null, 0.0, false)
+            val breaks = breakRows.mapNotNull { row ->
                 if (row.startWall >= row.endWall || row.confirmedWall < row.endWall) null
                 else FatigueBreak(row.id, FatigueSpan(Instant.ofEpochMilli(row.startWall), Instant.ofEpochMilli(row.endWall)), Instant.ofEpochMilli(row.confirmedWall))
             }
             val optIn = prefs.getBoolean(FATIGUE_SLEEP_OPT_IN, false)
             val source = prefs.getString(FATIGUE_SLEEP_SOURCE, null)
-            val records = if (optIn) withTimeoutOrNull(5000) { fatigueSleepRecords(context, at) } else null
-            val managesSleep = optIn && withTimeoutOrNull(3000) { fatigueCanReadSleep(context) } == true
-            val sleep = if (managesSleep && records != null) fatigueSleepForSource(records, source, at) else FatigueSleep()
+            val canReadHc = withTimeoutOrNull(3000) { fatigueCanReadSleep(context) } == true
+            val records = if (optIn || canReadHc) withTimeoutOrNull(5000) { fatigueSleepRecords(context, at) } else null
+            val hcSleep = if (canReadHc && records != null) fatigueSleepForSource(records, source, at) else FatigueSleep()
+            val sleep = if (hcSleep.asleep != null && hcSleep.wokeAt != null) hcSleep
+            else ManualSleepStore.readFor(context, at)?.copy(priorSleepMinutesByDay = hcSleep.priorSleepMinutesByDay) ?: hcSleep
             val window = FatigueSpan(at.minusSeconds(86_400), at)
-            val inPilot = captured.first.none { it.moving && !it.inPilot }
-            val weather = if (!activity.rides.isNullOrEmpty() && inPilot) withContext(Dispatchers.IO) {
+            val inPilot = intervals.none { it.moving && !it.inPilot }
+            val bmkgWeather = if (!activity.rides.isNullOrEmpty() && inPilot) withContext(Dispatchers.IO) {
                 fatigueWeatherCoverage(FatigueWeatherArchive.read(context), window, true)
             } else emptyList()
+            val rideMinutesTotal = activity.rides?.sumOf { it.minutes } ?: 0.0
+            val bmkgCovered = if (bmkgWeather.isNotEmpty() && !activity.rides.isNullOrEmpty()) {
+                activity.rides.sumOf { r -> bmkgWeather.sumOf { w -> r.intersect(w.span)?.minutes ?: 0.0 } }
+            } else 0.0
+            val weather = if (rideMinutesTotal > 0.0 && bmkgCovered < rideMinutesTotal - 0.5) {
+                withTimeoutOrNull(6_000) { loadBogorHourlyHeatHistory() }?.takeIf { it.isNotEmpty() } ?: bmkgWeather
+            } else bmkgWeather
             val result = fatigueScore(FatigueInput(at, sleep.asleep, sleep.wokeAt, activity.rides, breaks, weather, sleep.priorSleepMinutesByDay))
-            if (epoch == TripStore.epoch.get() && context.hasPreciseLocation() && prefs.getBoolean(TRACKING_ENABLED, false) &&
-                optIn == prefs.getBoolean(FATIGUE_SLEEP_OPT_IN, false) && source == prefs.getString(FATIGUE_SLEEP_SOURCE, null)) {
-                val candidate = fatigueBreakCandidate(captured.first, at)?.takeIf { c -> breaks.none { it.span.intersect(FatigueSpan(Instant.ofEpochMilli(c.startWall), Instant.ofEpochMilli(c.endWall))) != null } }
+            if (epoch == TripStore.epoch.get()) {
+                val candidate = if (trackingOn) fatigueBreakCandidate(intervals, at)?.takeIf { c ->
+                    breaks.none { it.span.intersect(FatigueSpan(Instant.ofEpochMilli(c.startWall), Instant.ofEpochMilli(c.endWall))) != null }
+                } else null
                 val snapshots = TripStore.lock.withLock {
-                    if (epoch != TripStore.epoch.get() || !context.hasPreciseLocation() || !prefs.getBoolean(TRACKING_ENABLED, false) || optIn != prefs.getBoolean(FATIGUE_SLEEP_OPT_IN, false) || source != prefs.getString(FATIGUE_SLEEP_SOURCE, null)) return@withLock null
+                    if (epoch != TripStore.epoch.get()) return@withLock null
                     val dao = TripDatabase.open(context).trips()
-                    if (!managesSleep) {
-                        dao.eraseFatigueSnapshots(Long.MIN_VALUE, Long.MAX_VALUE)
-                        return@withLock emptyList()
-                    }
                     result.parts.score?.let { score ->
                         val end = at.toEpochMilli()
                         if (dao.fatigueSnapshots(end - 60_000, end).lastOrNull()?.score != score)
@@ -94,15 +105,13 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
                     }
                     val from = at.atZone(FATIGUE_WIB).toLocalDate().minusDays(6).atStartOfDay(FATIGUE_WIB).toInstant()
                     dao.fatigueSnapshots(from.toEpochMilli(), at.toEpochMilli() + 1).filter { it.version == FATIGUE_VERSION }
-                } ?: return@produceState
-                value = FatigueLiveView(result, activity.recordedMinutes.takeIf { captured.first.isNotEmpty() }, breaks, candidate, epoch, snapshots)
+                } ?: emptyList()
+                value = FatigueLiveView(result, activity.recordedMinutes.takeIf { intervals.isNotEmpty() }, breaks, candidate, epoch, snapshots)
             }
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { value = empty }
     }
-    // A stale permission or storage-consent change must never leave a previous result visible.
-    return if (!enabled || !foreground || !context.hasPreciseLocation() ||
-        !context.getSharedPreferences("work", Context.MODE_PRIVATE).getBoolean(TRACKING_ENABLED, false) || view.epoch != TripStore.epoch.get()) empty else view
+    return if (!enabled || !foreground) empty else view
 }
 @Composable internal fun FatigueConfirmBreak(view: FatigueLiveView, refreshed: () -> Unit) {
     val candidate = view.candidate ?: return

@@ -7,11 +7,11 @@ internal data class CaptureState(val activeMs: Long = 0, val movingMs: Long = 0,
     val segment: Long = 0, val last: TripFix? = null, val written: TripFix? = null,
     val notified: Boolean = false, val breakBeforeNext: Boolean = true)
 internal data class AcceptedFatigueSpan(val startWall: Long, val endWall: Long, val moving: Boolean, val inPilot: Boolean = false)
-// A local forecast reference, not a kelurahan boundary or a measurement at the rider.
+// Covers Kota Bogor and immediate pilot surroundings (~15 km from Bogor center).
 internal fun fatigueInForecastArea(lat: Double, lon: Double, accuracy: Float): Boolean {
     val dy = (lat - (-6.5991108683)) * 111_200
     val dx = (lon - 106.7970459765) * 110_460
-    return kotlin.math.hypot(dx, dy) + accuracy <= 2_000
+    return kotlin.math.hypot(dx, dy) + accuracy <= 15_000
 }
 internal data class CaptureStep(val next: CaptureState, val point: TripFix?, val notice: Boolean,
     val accepted: AcceptedFatigueSpan? = null)

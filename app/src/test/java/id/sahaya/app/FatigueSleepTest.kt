@@ -17,9 +17,9 @@ class FatigueSleepTest {
         assertEquals(290.0, data.asleep!!.sumOf { it.minutes }, 0.001)
         assertEquals(main.end, data.wokeAt)
     }
-    @Test fun unstagedOrAmbiguousDataDoesNotBecomeSleep() {
+    @Test fun unstagedSessionUsesSpanAndAmbiguousOverlapStaysNull() {
         val main = span(900, 600)
-        assertNull(normalizeFatigueSleep(listOf(FatigueSleepSession(main, emptyList())), at).asleep)
+        assertEquals(300.0, normalizeFatigueSleep(listOf(FatigueSleepSession(main, emptyList())), at).asleep!!.sumOf { it.minutes }, 0.001)
         assertNull(normalizeFatigueSleep(listOf(FatigueSleepSession(main, listOf(
             FatigueSleepStage(main, true), FatigueSleepStage(span(800, 700), false)
         ))), at).asleep)

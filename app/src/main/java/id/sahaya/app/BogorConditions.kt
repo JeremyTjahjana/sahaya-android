@@ -86,6 +86,49 @@ internal suspend fun loadHourlyBogorForecast(): List<WeatherPeriod> = withContex
     }
 }
 
+private var cachedHeatHistory: Pair<Long, List<FatigueWeather>>? = null
+
+internal fun parseBogorHourlyHeatHistory(body: String): List<FatigueWeather> {
+    val timeBlock = Regex("\"time\"\\s*:\\s*\\[([^\\]]+)\\]").find(body)?.groupValues?.getOrNull(1) ?: return emptyList()
+    val tempBlock = Regex("\"temperature_2m\"\\s*:\\s*\\[([^\\]]+)\\]").find(body)?.groupValues?.getOrNull(1) ?: return emptyList()
+    val rhBlock = Regex("\"relative_humidity_2m\"\\s*:\\s*\\[([^\\]]+)\\]").find(body)?.groupValues?.getOrNull(1) ?: return emptyList()
+    val times = Regex("\"([^\"]+)\"").findAll(timeBlock).map { it.groupValues[1] }.toList()
+    val temps = tempBlock.split(',').map { it.trim().toDoubleOrNull() }
+    val rhs = rhBlock.split(',').map { it.trim().toDoubleOrNull() }
+    val count = minOf(times.size, temps.size, rhs.size)
+    return buildList {
+        for (i in 0 until count) {
+            val t = runCatching { LocalDateTime.parse(times[i]).atZone(FATIGUE_WIB).toInstant() }.getOrNull() ?: continue
+            val temp = temps[i]?.takeIf { it.isFinite() && it in -80.0..65.0 } ?: continue
+            val rh = rhs[i]?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: continue
+            add(FatigueWeather(FatigueSpan(t, t.plusSeconds(3600)), temp, rh))
+        }
+    }.sortedBy { it.span.start }
+}
+
+internal suspend fun loadBogorHourlyHeatHistory(): List<FatigueWeather> {
+    val nowMs = System.currentTimeMillis()
+    cachedHeatHistory?.let { (ts, list) -> if (nowMs - ts in 0L..1_800_000L && list.isNotEmpty()) return list }
+    return withContext(Dispatchers.IO) {
+        val u = "https://api.open-meteo.com/v1/forecast?latitude=-6.5971&longitude=106.8060&hourly=temperature_2m,relative_humidity_2m&timezone=Asia%2FJakarta&past_days=1&forecast_days=1"
+        val connection = URL(u).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 8_000
+            if (connection.responseCode != 200) return@withContext emptyList()
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseBogorHourlyHeatHistory(body).also { parsed ->
+                if (parsed.isNotEmpty()) cachedHeatHistory = nowMs to parsed
+            }
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
 internal data class AirReading(val pm25: Double)
 
 internal enum class AirBand(val label: String, val range: String, val advice: String) {

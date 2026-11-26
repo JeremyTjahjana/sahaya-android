@@ -365,10 +365,11 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     val liveFatigue = rememberFatigueLive(fatigueRefresh, true)
     var today by remember { mutableStateOf(java.time.LocalDate.now(FATIGUE_WIB)) }
     LaunchedEffect(Unit) { while (true) { today = java.time.LocalDate.now(FATIGUE_WIB); delay(15_000) } }
+    LaunchedEffect(DevFatigueState.enabled) { if (!DevFatigueState.enabled) fatigueRefresh++ }
     val qa = fatigueQaResult(today)
     val devProjected = DevFatigueState.projectedFor(today)
-    val sample = if (!BuildConfig.FATIGUE_QA && devProjected == null) firstDayExample(prefs, today, liveFatigue.result) else null
-    val projected = devProjected ?: qa ?: sample
+    val sample: FatigueResult? = null
+    val projected = devProjected ?: qa
     val devBreaks = if (devProjected != null) DevFatigueState.breaksFor(today) else emptyList()
     val fatigue = if (projected != null) liveFatigue.copy(result=projected, breaks=devBreaks, candidate=null, snapshots=emptyList()) else liveFatigue
     val summaryDay = fatigueDate ?: today
@@ -386,13 +387,17 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         else showHowCalculated = false
     }
     if (fatiguePanel) FatigueDetailSheet(fatigue.result, fatigue.breaks,
-        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, example = sample != null,
+        { fatiguePanel = false }, { fatiguePanel = false; fatigueDate = fatigue.result.at.atZone(FATIGUE_WIB).toLocalDate() }, example = false,
         onHowCalculated = {
             fatiguePanel = false
             fatigueDate = null
             showHowCalculated = true
             navigate(2)
         },
+        onSaveManualSleep = if (devProjected == null && fatigue.result.sleepMinutes == null) ({ start, end ->
+            ManualSleepStore.save(context, start, end, today)
+            fatigueRefresh++
+        }) else null,
         extra = {
             if (fatigue.result.rideMinutes == null && (fatigue.recordedMinutes ?: 0.0) > 0) Txt("Tercatat sebagian · ${fatigue.recordedMinutes?.toInt()} menit bergerak")
             FatigueConfirmBreak(fatigue) { fatigueRefresh++ }

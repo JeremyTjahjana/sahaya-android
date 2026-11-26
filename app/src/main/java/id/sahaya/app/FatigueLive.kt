@@ -3,7 +3,11 @@ package id.sahaya.app
 import java.time.Instant
 import kotlinx.coroutines.sync.withLock
 
-internal data class FatigueRecordedActivity(val rides: List<FatigueSpan>?, val recordedMinutes: Double)
+internal data class FatigueRecordedActivity(
+    val rides: List<FatigueSpan>?,
+    val recordedMinutes: Double,
+    val hasGap: Boolean = false,
+)
 internal fun fatigueRecordedActivity(rows: List<FatigueCaptureInterval>, at: Instant): FatigueRecordedActivity {
     val window = FatigueSpan(at.minusSeconds(86400), at)
     val clipped = rows.mapNotNull { row ->
@@ -14,8 +18,12 @@ internal fun fatigueRecordedActivity(rows: List<FatigueCaptureInterval>, at: Ins
     val hasGap = clipped.groupBy { it.first.generation }.values.any { session ->
         unionFatigueSpans(session.map { it.second }).size != 1
     }
-    return FatigueRecordedActivity(if (clipped.isEmpty() || hasGap) null else unionFatigueSpans(moving),
-        unionFatigueSpans(moving).sumOf { it.minutes })
+    val united = unionFatigueSpans(moving)
+    return FatigueRecordedActivity(
+        rides = if (clipped.isEmpty()) null else united,
+        recordedMinutes = united.sumOf { it.minutes },
+        hasGap = hasGap,
+    )
 }
 internal fun fatigueBreakCandidate(rows: List<FatigueCaptureInterval>, at: Instant): FatigueBreakRow? {
     // shortcut: v0 offers stationary blocks >=5 min ending within 2 h; revisit after field measurement.

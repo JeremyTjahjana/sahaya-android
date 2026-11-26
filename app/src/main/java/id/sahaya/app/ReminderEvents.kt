@@ -47,10 +47,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class ReminderKind(val title: String, val messages: List<String>) {
-    Work("😴🛑 Waktunya pertimbangkan istirahat", listOf(
-        "Sudah lama bekerja. Kalau memungkinkan, menepi di tempat aman dan rehat sebentar.",
-        "Mau jeda sebentar? Pilih tempat yang aman sebelum melanjutkan perjalanan.",
-        "Pertimbangkan istirahat sejenak. Cari tempat aman untuk berhenti jika perlu.",
+    Work("⚠️ Bahaya Kelelahan!", listOf(
+        "Sudah berkendara lebih dari 3 jam tanpa istirahat. Menepi di tempat aman dan rehat sebentar.",
+        "Sudah lebih dari 3 jam berkendara nonstop. Pilih tempat istirahat terdekat sebelum melanjutkan perjalanan.",
     )),
     Stop("🛋️ Apakah Anda sedang beristirahat?", listOf(
         "Sahaya mendeteksi Anda tidak keluar atau berpindah lokasi selama 10 menit terakhir. Catat waktu ini sebagai istirahat agar skor lelahmu berkurang?",
@@ -127,7 +126,16 @@ internal object ReminderEvents {
     fun dismissStop(context: Context, id: String) = remove(context) { it.kind == ReminderKind.Stop && it.id == id }
 
     fun offerTrip(context: Context, shift: Long, durationMillis: Long) {
-        enqueue(context, ReminderEvent(ReminderKind.Work, false, durationMillis, id = "trip:$shift"))
+        val item = ReminderEvent(ReminderKind.Work, false, durationMillis, id = "trip:$shift")
+        enqueue(context, item)
+        post(context, item)
+    }
+
+    fun triggerTestWork(context: Context, durationMillis: Long = TRIP_REST_MS + 138_000L) {
+        remove(context) { it.kind == ReminderKind.Work && it.simulated }
+        val item = ReminderEvent(ReminderKind.Work, true, durationMillis.coerceAtLeast(TRIP_REST_MS))
+        enqueue(context, item)
+        post(context, item)
     }
     fun reconcileTrips(context: Context, ids: Set<String>) = remove(context) { !it.simulated && it.kind == ReminderKind.Work && it.id !in ids }
     fun clearReal(context: Context) = remove(context) { !it.simulated }
@@ -234,6 +242,8 @@ internal fun ReminderStrip(
     onPlaces: () -> Unit,
     suggestions: List<PlaceDistance>,
     nearbyPlaces: List<PlaceDistance> = suggestions,
+    origin: Location? = null,
+    extras: PlaceExtrasStore? = null,
     onChoose: (PlaceDistance) -> Unit,
     onPause: () -> Unit,
     onContribute: (lat: Double, lon: Double, sim: Boolean) -> Unit,
@@ -290,7 +300,7 @@ internal fun ReminderStrip(
     val item = pending.firstOrNull() ?: return
     val dismiss = { ReminderEvents.dismiss(context, item.id) }
     if (item.kind == ReminderKind.Work) {
-        RestSheet(item, suggestions, onChoose, onPlaces, onPause, dismiss)
+        RestSheet(item, suggestions, origin, extras, onChoose, onPlaces, onPause, dismiss)
         return
     }
     val minutes = (item.durationMillis / 60_000L).coerceAtLeast(10L)

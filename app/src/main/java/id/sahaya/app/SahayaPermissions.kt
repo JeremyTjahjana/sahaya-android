@@ -84,7 +84,7 @@ internal data class OnboardingPermissionState(
     activity: () -> Unit, sleep: () -> Unit, back: () -> Unit, next: () -> Unit, skip: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        OnboardingProgress(4, back)
+        OnboardingProgress(4, back, totalSteps = 6)
         Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Gap(8)
@@ -144,14 +144,39 @@ internal data class OnboardingPermissionState(
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(revision) { sleepGranted = prefs.getBoolean(FATIGUE_SLEEP_OPT_IN, false) && fatigueCanReadSleep(context) }
-    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { revision++ }
-    val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
-    val recognition = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
+    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (context.hasMapLocationPermission()) {
+            choose()
+            TrackingStarter.sync(context)
+        }
+        revision++
+    }
+    val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted || context.canNotify()) {
+            prefs.edit().putBoolean(REMINDER_ENABLED, true).apply()
+            ScheduleReminder.sync(context)
+        }
+        revision++
+    }
+    val recognition = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        TrackingStarter.sync(context)
+        revision++
+    }
     val sleep = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) {
         prefs.edit().putBoolean(FATIGUE_SLEEP_OPT_IN, fatigueSleepPermission in it).apply(); revision++
     }
+    LaunchedEffect(revision) {
+        if (context.canNotify() && !prefs.contains(REMINDER_ENABLED)) {
+            prefs.edit().putBoolean(REMINDER_ENABLED, true).apply()
+            ScheduleReminder.sync(context)
+        }
+    }
     val state = remember(revision, chosen, sleepGranted) { OnboardingPermissionState(
-        prefs.getBoolean(TRACKING_ENABLED, false) && context.hasMapLocationPermission(), context.canNotify(), context.hasActivityPermission(), sleepGranted) }
+        prefs.getBoolean(TRACKING_ENABLED, false) && context.hasMapLocationPermission(),
+        context.canNotify() && prefs.getBoolean(REMINDER_ENABLED, true),
+        context.hasActivityPermission(),
+        sleepGranted,
+    ) }
     fun settings() { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
     OnboardingPermissionScreen(state, {
         if (prefs.getBoolean(TRACKING_ENABLED, false) && context.hasMapLocationPermission()) {
@@ -160,10 +185,20 @@ internal data class OnboardingPermissionState(
         } else {
             choose()
             if (!context.hasPreciseLocation()) location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            else TrackingStarter.sync(context)
             revision++
         }
     }, {
-        if (Build.VERSION.SDK_INT >= 33 && !context.canNotify()) notification.launch(Manifest.permission.POST_NOTIFICATIONS) else settings()
+        if (Build.VERSION.SDK_INT >= 33 && !context.canNotify()) {
+            notification.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (context.canNotify()) {
+            val nextVal = !prefs.getBoolean(REMINDER_ENABLED, true)
+            prefs.edit().putBoolean(REMINDER_ENABLED, nextVal).apply()
+            ScheduleReminder.sync(context)
+            revision++
+        } else {
+            settings()
+        }
     }, {
         if (Build.VERSION.SDK_INT >= 29 && !context.hasActivityPermission()) recognition.launch(Manifest.permission.ACTIVITY_RECOGNITION) else settings()
     }, {

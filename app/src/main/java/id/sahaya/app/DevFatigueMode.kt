@@ -6,11 +6,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,11 +28,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal enum class DevField { SLEEP, WAKE, RIDE, HOT, REST }
+
+internal data class DevWaypoint(
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+)
+
+internal val DEFAULT_BOGOR_WAYPOINTS = listOf(
+    DevWaypoint("Stasiun Bogor", -6.595038, 106.790555),
+    DevWaypoint("Kebun Raya Bogor", -6.597629, 106.799568),
+    DevWaypoint("Botani Square", -6.601297, 106.807168),
+    DevWaypoint("Tugu Kujang", -6.601540, 106.805115),
+    DevWaypoint("Alun-Alun Kota Bogor", -6.595600, 106.791800),
+)
+
+internal data class DevDayHistory(
+    val date: LocalDate,
+    val sleepHours: Double,
+    val rideMinutes: Int,
+    val distanceMeters: Double,
+    val score: Int,
+)
 
 internal data class DevFatigueDraft(
     val sleepText: String = "00.30",
@@ -40,13 +70,29 @@ internal data class DevFatigueDraft(
     val hotMinutes: String = "45",
     val restMinutes: String = "30",
     val nightPeak: Boolean = false,
+    val priorSleepHours: List<String> = List(6) { "7.0" },
 )
 
 internal data class DevFatigueCalculation(
     val result: FatigueResult?,
     val restMinutes: Int,
+    val rideTotalMinutes: Int,
     val errors: Map<DevField, String>,
 )
+
+internal fun devPriorSleepMinutes(rawHours: List<String>): List<Double> =
+    rawHours.mapNotNull { raw ->
+        raw.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..16.0 }?.times(60.0)
+    }
+
+internal fun devTrackDistanceMeters(waypoints: List<DevWaypoint>): Double {
+    if (waypoints.size < 2) return 0.0
+    val result = FloatArray(1)
+    return waypoints.zipWithNext().sumOf { (a, b) ->
+        Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, result)
+        result[0].toDouble()
+    }
+}
 
 internal fun devFatigueCalculate(day: LocalDate, draft: DevFatigueDraft): DevFatigueCalculation {
     val errors = mutableMapOf<DevField, String>()
@@ -81,13 +127,14 @@ internal fun devFatigueCalculate(day: LocalDate, draft: DevFatigueDraft): DevFat
     if (sleepTime != null && sleepTime == wakeTime) {
         errors[DevField.WAKE] = "Jam bangun harus berbeda dari mulai tidur."
     }
-    if (errors.isNotEmpty()) return DevFatigueCalculation(null, rest ?: 0, errors)
+    if (errors.isNotEmpty()) return DevFatigueCalculation(null, rest ?: 0, ride ?: 0, errors)
     val at = day.atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
     val wake = day.atTime(wakeTime!!).atZone(FATIGUE_WIB).toInstant().let { if (it > at) it.minusSeconds(86400) else it }
     val sleep = wake.atZone(FATIGUE_WIB).toLocalDate().atTime(sleepTime!!).atZone(FATIGUE_WIB).toInstant()
         .let { if (it >= wake) it.minusSeconds(86400) else it }
     val sleepMinutes = FatigueSpan(sleep, wake).intersect(FatigueSpan(at.minusSeconds(86400), at))?.minutes ?: 0.0
     val clockPoints = if (draft.nightPeak) 15.0 else 0.0
+    val debtHours = fatigueCumulativeSleepDebtHours(devPriorSleepMinutes(draft.priorSleepHours))
     val result = fatigueResultFromFeatures(
         at = at,
         sleepMinutes = sleepMinutes,
@@ -97,8 +144,9 @@ internal fun devFatigueCalculate(day: LocalDate, draft: DevFatigueDraft): DevFat
         recentLoadMinutes = fatigueRestCredit(fatigueAddRideLoad(0.0, ride.toDouble()), rest!!.toDouble()),
         degreeHours = hot!! / 60.0 * fatigueExcessHeat(32.0, 65.0),
         hotMinutes = hot.toDouble(),
+        sleepDebtHours = debtHours,
     )
-    return DevFatigueCalculation(result, rest, emptyMap())
+    return DevFatigueCalculation(result, rest, ride, emptyMap())
 }
 
 internal object DevFatigueState {
@@ -110,6 +158,10 @@ internal object DevFatigueState {
         private set
     var appliedRestMinutes by mutableIntStateOf(30)
         private set
+    var appliedRideMinutes by mutableIntStateOf(260)
+        private set
+    var syntheticTrackEnabled by mutableStateOf(true)
+    var waypoints by mutableStateOf(DEFAULT_BOGOR_WAYPOINTS)
 
     fun open(today: LocalDate) {
         day = today
@@ -117,6 +169,7 @@ internal object DevFatigueState {
             val calc = devFatigueCalculate(today, draft)
             applied = calc.result
             appliedRestMinutes = calc.restMinutes
+            appliedRideMinutes = calc.rideTotalMinutes
         }
     }
 
@@ -126,12 +179,15 @@ internal object DevFatigueState {
         val result = calc.result ?: return false
         applied = result
         appliedRestMinutes = calc.restMinutes
+        appliedRideMinutes = calc.rideTotalMinutes
         enabled = true
         return true
     }
 
     fun reset() {
         draft = DevFatigueDraft()
+        waypoints = DEFAULT_BOGOR_WAYPOINTS
+        syntheticTrackEnabled = true
     }
 
     fun projectedFor(today: LocalDate): FatigueResult? =
@@ -144,18 +200,60 @@ internal object DevFatigueState {
         val start = end.minusSeconds(appliedRestMinutes * 60L)
         return listOf(FatigueBreak("dev-rest", FatigueSpan(start, end), end))
     }
+
+    fun syntheticLines(): List<List<Pair<Double, Double>>> =
+        if (enabled && syntheticTrackEnabled && waypoints.size >= 2) {
+            listOf(waypoints.map { it.lat to it.lon })
+        } else emptyList()
+
+    fun syntheticWaypoints(): List<DevWaypoint> =
+        if (enabled && syntheticTrackEnabled) waypoints else emptyList()
+
+    fun historyForDate(targetDate: LocalDate): DevDayHistory? {
+        if (!enabled) return null
+        val diff = java.time.temporal.ChronoUnit.DAYS.between(targetDate, day).toInt()
+        if (diff == 0) {
+            val current = applied ?: return null
+            return DevDayHistory(
+                date = targetDate,
+                sleepHours = (current.sleepMinutes ?: 0.0) / 60.0,
+                rideMinutes = appliedRideMinutes,
+                distanceMeters = if (syntheticTrackEnabled) devTrackDistanceMeters(waypoints) else 0.0,
+                score = current.parts.score ?: 0,
+            )
+        }
+        if (diff !in 1..6) return null
+        val sleepH = draft.priorSleepHours.getOrNull(diff - 1)?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 7.0
+        val sampleRideMin = (180 + (diff * 25) % 150)
+        val sampleDist = sampleRideMin * 260.0
+        val dayRes = fatigueResultFromFeatures(
+            at = targetDate.atTime(18, 0).atZone(FATIGUE_WIB).toInstant(),
+            sleepMinutes = sleepH * 60.0,
+            awakeMinutes = 12.5 * 60.0,
+            clockPoints = 0.0,
+            rideMinutes = sampleRideMin.toDouble(),
+            recentLoadMinutes = 90.0,
+            degreeHours = 4.0,
+            hotMinutes = 60.0,
+        )
+        return DevDayHistory(targetDate, sleepH, sampleRideMin, sampleDist, dayRes.parts.score ?: 0)
+    }
 }
 
 @Composable
 internal fun DevFatigueScreen(close: () -> Unit) {
     BackHandler { close() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now(FATIGUE_WIB) }
+    val lookup = remember(context) { AndroidHomeAddressLookup(context) }
     LaunchedEffect(today) { DevFatigueState.open(today) }
     val draft = DevFatigueState.draft
     val calculation = remember(today, draft) { devFatigueCalculate(today, draft) }
     var notifFeedback by remember { mutableStateOf<String?>(null) }
     var pendingNotif by remember { mutableStateOf<Triple<Int, String, String>?>(null) }
+    var editingWaypointIndex by remember { mutableStateOf<Int?>(null) }
+
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val pending = pendingNotif
         pendingNotif = null
@@ -177,6 +275,11 @@ internal fun DevFatigueScreen(close: () -> Unit) {
         notifFeedback = if (postDevTestNotification(context, id, title, body))
             "Notifikasi \"$title\" dikirim." else "Aktifkan notifikasi SAHAYA di Pengaturan Android."
     }
+
+    val locale = Locale.forLanguageTag("id-ID")
+    val dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", locale)
+    val kmFmt = remember { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 } }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -193,7 +296,8 @@ internal fun DevFatigueScreen(close: () -> Unit) {
         Surface(color = Color(0xFFDC7A19), shape = CircleShape) {
             Txt("DEVELOPER MODE ACTIVE", 12, true, Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        Txt("Membuat data simulasi agar Skor Lelah tidak 'belum lengkap' (bypass).", 12, color = Color(0xFF4F6255))
+        Txt("Simulasi Skor Lelah, utang tidur 7 hari, rute sintetis A–E, dan uji notifikasi.", 12, color = Color(0xFF4F6255))
+
         DevCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Hasil Simulasi Skor Lelah (Real-time)", 15, true, modifier = Modifier.weight(1f))
@@ -205,15 +309,18 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                     NavGlyph(18, Color(0xFF1A2E22))
                     FatigueSegments(calculation.result?.parts?.score, Modifier.weight(1f))
                 }
-                calculation.result?.parts?.let { p ->
+                calculation.result?.let { r ->
+                    val p = r.parts
                     val sleepAwake = ((p.sleep ?: 0.0) + (p.awake ?: 0.0)).toInt()
+                    val debtPts = p.sleepDebt.toInt()
                     val rideHeat = ((p.rideLong ?: 0.0) + (p.rideShort ?: 0.0) + (p.heat ?: 0.0)).toInt()
                     val clock = p.clock.toInt()
-                    Txt("Tidur & Terjaga: +$sleepAwake | Berkendara: +$rideHeat | Jam Rawan: +$clock", 12, color = Color(0xFF4F6255))
+                    Txt("Tidur+Terjaga: +$sleepAwake | Utang 7h: +$debtPts | Berkendara: +$rideHeat | Rawan: +$clock", 11, color = Color(0xFF4F6255))
                 }
             }
         }
-        DevCard("Parameter Tidur & Terjaga") {
+
+        DevCard("Parameter Tidur & Terjaga (Hari Ini)") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     TimePickerField(
@@ -241,6 +348,49 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                 }
             }
         }
+
+        DevCard("Riwayat Tidur 1 Minggu (Utang Tidur Kumulatif)") {
+            val debtH = calculation.result?.sleepDebtHours ?: 0.0
+            val debtP = calculation.result?.parts?.sleepDebt ?: 0.0
+            Txt("Total utang tidur 6 hari lalu: ${String.format(locale, "%.1f", debtH)} jam (+${String.format(locale, "%.1f", debtP)} poin)", 12, true, OnboardingGreen)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { DevFatigueState.draft = draft.copy(priorSleepHours = List(6) { "5.0" }) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) { Txt("Kurang Tidur (5j)", 11, true, Color(0xFFC94A29)) }
+                OutlinedButton(
+                    onClick = { DevFatigueState.draft = draft.copy(priorSleepHours = List(6) { "7.5" }) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) { Txt("Tidur Normal (7,5j)", 11, true, OnboardingGreen) }
+            }
+            draft.priorSleepHours.forEachIndexed { idx, value ->
+                val dateLabel = today.minusDays((idx + 1).toLong()).format(dayFmt)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Txt("H-${idx + 1} · $dateLabel", 13, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }.take(4)
+                            val updated = draft.priorSleepHours.toMutableList().also { it[idx] = filtered }
+                            DevFatigueState.draft = draft.copy(priorSleepHours = updated)
+                        },
+                        modifier = Modifier.width(78.dp).testTag("dev-sleep-h${idx + 1}"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    Txt("jam", 12, color = Color(0xFF4F6255))
+                }
+            }
+        }
+
         DevCard("Parameter Aktivitas") {
             DevDurationRow(
                 "Total Berkendara (24 Jam)", draft.rideHours, draft.rideMinutes, "dev-ride",
@@ -268,6 +418,69 @@ internal fun DevFatigueScreen(close: () -> Unit) {
             }
             calculation.errors[DevField.REST]?.let { Txt(it, 11, color = Color(0xFF9A2D22)) }
         }
+
+        DevCard("Rute Sintetis (A → B → C → D → E)") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt("Tampilkan Rute Sintetis di Kinerja", 14, true)
+                    val totalKm = devTrackDistanceMeters(DevFatigueState.waypoints) / 1000.0
+                    Txt("${DevFatigueState.waypoints.size} titik · Total ${kmFmt.format(totalKm)} km", 12, color = OnboardingGreen)
+                }
+                Switch(
+                    checked = DevFatigueState.syntheticTrackEnabled,
+                    onCheckedChange = { DevFatigueState.syntheticTrackEnabled = it },
+                    modifier = Modifier.testTag("dev-synthetic-track"),
+                )
+            }
+            DevFatigueState.waypoints.forEachIndexed { idx, wp ->
+                val letter = ('A' + idx).toString()
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OnboardingFog,
+                    border = BorderStroke(1.dp, Color(0xFFD7E4D9)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.size(26.dp).background(OnboardingGreen, CircleShape), contentAlignment = Alignment.Center) {
+                            Txt(letter, 12, true, Color.White)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Txt(wp.name, 13, true, max = 1)
+                            Txt("${String.format(Locale.US, "%.4f", wp.lat)}, ${String.format(Locale.US, "%.4f", wp.lon)}", 10, color = Color(0xFF4F6255))
+                        }
+                        TextButton(onClick = { editingWaypointIndex = idx }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Txt("Ubah", 12, true, OnboardingGreen)
+                        }
+                        if (DevFatigueState.waypoints.size > 2) {
+                            TextButton(
+                                onClick = {
+                                    DevFatigueState.waypoints = DevFatigueState.waypoints.filterIndexed { i, _ -> i != idx }
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) { Txt("✕", 12, true, Color(0xFF9A2D22)) }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (DevFatigueState.waypoints.size < 8) {
+                    OutlinedButton(
+                        onClick = { editingWaypointIndex = DevFatigueState.waypoints.size },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { Txt("+ Tambah Titik", 12, true, OnboardingGreen) }
+                }
+                OutlinedButton(
+                    onClick = { DevFatigueState.waypoints = DEFAULT_BOGOR_WAYPOINTS },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) { Txt("Reset A–E Bogor", 12, true, Color(0xFF4F6255)) }
+            }
+        }
+
         DevCard("C. Konteks & Jam Rawan") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt("Jam Rawan (00.00 - 06.00 WIB)", 14, modifier = Modifier.weight(1f))
@@ -278,8 +491,9 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                 )
             }
         }
-        DevCard("Tes Notifikasi") {
-            Txt("Kirim notifikasi langsung ke panel notifikasi HP untuk uji coba.", 12, color = Color(0xFF4F6255))
+
+        DevCard("Tes Notifikasi & Modal") {
+            Txt("Kirim notifikasi & uji modal peringatan langsung di aplikasi.", 12, color = Color(0xFF4F6255))
             OutlinedButton(
                 onClick = {
                     sendTestNotification(
@@ -304,15 +518,13 @@ internal fun DevFatigueScreen(close: () -> Unit) {
             ) { Txt("🌧️☔ Tes Pengingat Hujan (Jas Hujan)", 13, true, OnboardingGreen) }
             OutlinedButton(
                 onClick = {
-                    sendTestNotification(
-                        9103,
-                        "😴🛑 Sudah 3 jam berkendara nonstop",
-                        "🛑 Luangkan 15–20 menit untuk istirahat dan minum agar fokus tetap terjaga.",
-                    )
+                    val durMs = (calculation.rideTotalMinutes * 60_000L).coerceAtLeast(TRIP_REST_MS + 138_000L)
+                    ReminderEvents.triggerTestWork(context, durMs)
+                    close()
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-rest"),
-            ) { Txt("😴🛑 Tes Notifikasi Istirahat 3 Jam Nonstop", 13, true, OnboardingGreen) }
+            ) { Txt("⚠️ Tes Notifikasi & Modal Bahaya Kelelahan (3 Jam)", 13, true, Color(0xFFC94A29)) }
             OutlinedButton(
                 onClick = {
                     sendTestNotification(
@@ -328,8 +540,16 @@ internal fun DevFatigueScreen(close: () -> Unit) {
             ) { Txt("🛋️ Tes Deteksi Istirahat 10 Menit", 13, true, OnboardingGreen) }
             notifFeedback?.let { Txt(it, 12, color = OnboardingGreen) }
         }
+
         Button(
-            onClick = { if (DevFatigueState.apply(today)) close() },
+            onClick = {
+                if (DevFatigueState.apply(today)) {
+                    if (calculation.rideTotalMinutes > 180 && calculation.restMinutes == 0) {
+                        ReminderEvents.triggerTestWork(context, calculation.rideTotalMinutes * 60_000L)
+                    }
+                    close()
+                }
+            },
             enabled = calculation.result != null,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22B55E), contentColor = Color.White),
             shape = RoundedCornerShape(14.dp),
@@ -340,6 +560,87 @@ internal fun DevFatigueScreen(close: () -> Unit) {
         TextButton(onClick = DevFatigueState::reset, modifier = Modifier.fillMaxWidth().testTag("dev-reset")) {
             Txt("Reset ke Data Default", 14, true, Color(0xFF4F6255))
         }
+    }
+
+    editingWaypointIndex?.let { index ->
+        val letter = ('A' + index).toString()
+        val existing = DevFatigueState.waypoints.getOrNull(index)
+        var query by remember(index) { mutableStateOf(existing?.name.orEmpty()) }
+        var results by remember(index) { mutableStateOf(emptyList<HomeAddressSuggestion>()) }
+        var searching by remember(index) { mutableStateOf(false) }
+        var err by remember(index) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { editingWaypointIndex = null },
+            title = { Txt("Pilih Tempat Titik $letter", 18, true) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it.take(120) },
+                        label = { Txt("Cari nama tempat di Bogor") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            TextButton(
+                                enabled = query.trim().length >= 2 && !searching,
+                                onClick = {
+                                    searching = true
+                                    err = ""
+                                    scope.launch {
+                                        try {
+                                            results = lookup.search(query.trim())
+                                            if (results.isEmpty()) err = "Tempat tidak ditemukan."
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            err = "Pencarian gagal."
+                                        } finally {
+                                            searching = false
+                                        }
+                                    }
+                                },
+                            ) { Txt(if (searching) "..." else "Cari", 12, true, OnboardingGreen) }
+                        },
+                    )
+                    if (err.isNotBlank()) Txt(err, 12, color = Color(0xFF9A2D22))
+                    results.forEach { suggestion ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    searching = true
+                                    scope.launch {
+                                        try {
+                                            val pos = lookup.locate(suggestion)
+                                            if (pos != null) {
+                                                val wp = DevWaypoint(suggestion.label.substringBefore(',').trim().ifBlank { suggestion.label }, pos.latitude, pos.longitude)
+                                                val list = DevFatigueState.waypoints.toMutableList()
+                                                if (index < list.size) list[index] = wp else list.add(wp)
+                                                DevFatigueState.waypoints = list
+                                                editingWaypointIndex = null
+                                            } else err = "Koordinat belum tersedia."
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            err = "Gagal memuat lokasi."
+                                        } finally {
+                                            searching = false
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            NavGlyph(3, OnboardingGreen)
+                            Txt(suggestion.label, 13, modifier = Modifier.weight(1f), max = 2)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingWaypointIndex = null }) { Txt("Tutup", 13, true) }
+            },
+        )
     }
 }
 

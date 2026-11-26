@@ -9,7 +9,7 @@ class FatigueLiveTest {
         FatigueCaptureInterval(end + start * 60_000, end + finish * 60_000, moving, generation)
     @Test fun gapsAreNotCleanInactiveTime() {
         val gap = fatigueRecordedActivity(listOf(row(-60,-50),row(-40,-30)), at)
-        assertNull(gap.rides); assertEquals(20.0,gap.recordedMinutes,0.0)
+        assertTrue(gap.hasGap); assertNotNull(gap.rides); assertEquals(20.0,gap.recordedMinutes,0.0)
         assertNull(fatigueRecordedActivity(emptyList(),at).rides)
         assertNotNull(fatigueRecordedActivity(listOf(row(-60,-50),row(-40,-30,generation="b")),at).rides)
         assertEquals(emptyList<FatigueSpan>(),fatigueRecordedActivity(listOf(row(-30,0,false)),at).rides)

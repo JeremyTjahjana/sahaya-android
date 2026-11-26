@@ -219,11 +219,18 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             splash -> Splash()
             stage >= 0 -> RedesignedOnboarding(stage, draft, { draft = it }, {
                 prefs.edit().putBoolean(TRACKING_ENABLED, true).putBoolean("places_consent", true).remove(TRACKING_PAUSED).apply()
-            }, { if (stage > 0) stage-- }, { stage++ }, { home ->
+            }, { if (stage > 0) stage-- }, { stage++ }, { home, contact ->
                 HomeLocationStore.save(context, home)
-                prefs.edit().remove(TRACKING_PAUSED).apply()
-                if (!prefs.contains("fatigue_example_day")) prefs.edit().putString("fatigue_example_day", java.time.LocalDate.now(FATIGUE_WIB).toString()).apply()
+                if (contact != null) EmergencyContactStore.save(context, contact)
+                val editPrefs = prefs.edit().remove(TRACKING_PAUSED)
+                if (context.canNotify() && !prefs.contains(REMINDER_ENABLED)) editPrefs.putBoolean(REMINDER_ENABLED, true)
+                if (context.hasMapLocationPermission()) editPrefs.putBoolean(TRACKING_ENABLED, true).putBoolean("places_consent", true)
+                if (!prefs.contains("fatigue_example_day")) editPrefs.putString("fatigue_example_day", java.time.LocalDate.now(FATIGUE_WIB).toString())
+                editPrefs.apply()
                 finish()
+                ScheduleReminder.sync(context)
+                TrackingStarter.sync(context)
+                TrackingStarter.startVisible(context)
             })
             editor >= 0 -> {
                 val i = if (editor >= 0) editor else stage
@@ -533,10 +540,29 @@ private fun SharedPreferences.save(p: ProfileDraft) {
             }
         }
         val restPlaces = shown
-        val recommendations = restPlaces.filter { it.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && it.meters <= 5_000 }.sortedBy { it.meters }.take(3)
+        val recommendations = restPlaces.filter { it.place.category in listOf(PlaceCategory.Food, PlaceCategory.Coffee, PlaceCategory.Shop) && it.meters <= 5_000 }.sortedBy { it.meters }.take(6)
         ReminderStrip(onPlaces = { nearby.restOnly=true; if (position.location==null) locationRequest++; nearby.restSuggestions(); navigate(3) },
-            suggestions = recommendations, nearbyPlaces = restPlaces, onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
+            suggestions = recommendations, nearbyPlaces = restPlaces, origin = position.location, extras = extras,
+            onChoose = { if (it.google != null) selectPlace(it) else selectedCommunity = it },
             onPause = { context.startService(Intent(context,DriveTracking::class.java).setAction(DriveTracking.PAUSE)) }) { lat, lon, simulated -> contribution = Triple(lat, lon, simulated) }
+        var criticalContactAlert by remember { mutableStateOf<Pair<Int, EmergencyContact>?>(null) }
+        var lastCriticalScore by remember { mutableStateOf<Int?>(null) }
+        val liveScore = fatigue.result.parts.score
+        LaunchedEffect(liveScore) {
+            if (liveScore != null && liveScore > 90 && lastCriticalScore != liveScore) {
+                val contact = EmergencyContactStore.read(context)
+                if (contact.isActive) {
+                    lastCriticalScore = liveScore
+                    postCriticalFatigueNotification(context, liveScore, contact)
+                    criticalContactAlert = liveScore to contact
+                }
+            } else if (liveScore == null || liveScore <= 90) {
+                lastCriticalScore = null
+            }
+        }
+        criticalContactAlert?.let { (alertScore, contact) ->
+            CriticalFatigueContactSheet(p.name, alertScore, contact) { criticalContactAlert = null }
+        }
         if (tab == 0) {
             val data = weather?.getOrNull()?.takeUnless { it.refreshFailed || it.selected == null }
             val rain = data?.upcoming?.take(1)?.firstOrNull { it.description.contains("hujan", true) }
@@ -621,7 +647,7 @@ private fun SharedPreferences.save(p: ProfileDraft) {
     }
     Gap(12)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        HomeMetric("Cuaca", weatherNow?.let { "${it.temperature}°C" }, weatherNow?.description, R.drawable.v3_weather, Modifier.weight(1f)) { nav(1) }
+        HomeWeatherMetric(weatherNow?.let { "${it.temperature}°C" }, weatherNow?.description, Modifier.weight(1f)) { nav(1) }
         HomeMetric("Polusi Udara", reading?.let { "${it.pm25.toInt()}" }, reading?.let { "µg/m³ · PM2.5" }, R.drawable.v3_air, Modifier.weight(1f)) { nav(1) }
         val short = NumberFormat.getNumberInstance(indonesia).apply { maximumFractionDigits = 1 }
         HomeMetric("Harga BBM", if (prices.isEmpty()) null else "Rp${short.format(prices.min() / 1000.0)}–${short.format(prices.max() / 1000.0)}", if (prices.isEmpty()) null else "Ribu/L · Jabar", R.drawable.v3_fuel, Modifier.weight(1f)) { nav(1) }
@@ -657,6 +683,30 @@ private fun SharedPreferences.save(p: ProfileDraft) {
 
 @Composable private fun ReferenceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) { Column(content = content) }
+}
+
+@Composable private fun HomeWeatherMetric(value: String?, description: String?, modifier: Modifier, open: () -> Unit) {
+    Surface(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = open),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            WeatherPatternBackground(description, Modifier.matchParentSize())
+            Column(Modifier.fillMaxHeight().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Txt("Cuaca", 12, true, max = 1)
+                Gap(4)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Txt(value ?: "—", 18, true, modifier = Modifier.weight(1f), max = 1)
+                    Spacer(Modifier.width(2.dp))
+                    WeatherGlyph(description, 26.dp)
+                }
+                Gap(4)
+                Txt(description ?: "Belum tersedia", 10, color = Muted, max = 1)
+            }
+        }
+    }
 }
 
 @Composable private fun HomeMetric(title: String, value: String?, note: String?, art: Int, modifier: Modifier, open: () -> Unit) {
@@ -702,14 +752,20 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
     val band = reading?.let { airBand(it.pm25) }
     var guide by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Plate(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.padding(11.dp)) {
-                ConditionsCardTitle("Cuaca", R.drawable.v3_weather)
-                Gap(6)
-                if (period != null) {
-                    Txt("${period.temperature}°C", 24, true)
-                    Txt(period.description, 12, true)
-                } else Txt(if (weather == null) "—" else "Belum tersedia", 12)
+        Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(17.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+            Box(Modifier.fillMaxSize()) {
+                WeatherPatternBackground(period?.description, Modifier.matchParentSize())
+                Column(Modifier.padding(11.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Txt("Cuaca", 12, true, modifier = Modifier.weight(1f))
+                        WeatherGlyph(period?.description, 32.dp)
+                    }
+                    Gap(6)
+                    if (period != null) {
+                        Txt("${period.temperature}°C", 24, true)
+                        Txt(period.description, 12, true)
+                    } else Txt(if (weather == null) "—" else "Belum tersedia", 12)
+                }
             }
         }
         Plate(Modifier.weight(1f).fillMaxHeight()) {
@@ -802,11 +858,7 @@ private fun airBandColor(band: AirBand): Color = when (band) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Txt(period.time.format(DateTimeFormatter.ofPattern("HH.mm")), 12, true)
-                    if (period.description.contains("hujan", true) || period.description.contains("gerimis", true)) {
-                        NavGlyph(13, Color(0xFF37759A))
-                    } else {
-                        Art(R.drawable.v3_weather, Modifier.size(22.dp))
-                    }
+                    WeatherGlyph(period.description, 26.dp)
                     Txt("${period.temperature}°C", 16, true)
                     Txt(period.description, 10, color = Muted, max = 2)
                 }
@@ -885,8 +937,8 @@ private fun openNotificationSettings(context: android.content.Context) {
             Box(Modifier.size(34.dp).background(Pale, CircleShape), contentAlignment = Alignment.Center) { NavGlyph(5, Deep) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Txt("Pengingat Kerja", 13, true)
-                Txt(if (enabled && !canNotify) "Izinkan notifikasi di pengaturan Android." else if (enabled) "Aktif · 30 & 5 menit sebelum shift" else "Nonaktif · 30 & 5 menit sebelum shift", 11, color = Muted)
+                Txt("Pengingat Kerja & Cuaca", 13, true)
+                Txt(if (enabled && !canNotify) "Izinkan notifikasi di pengaturan Android." else if (enabled) "Aktif · Pengingat kerja, minum (panas), & hujan" else "Nonaktif · Pengingat kerja, minum (panas), & hujan", 11, color = Muted)
                 if (enabled && !canNotify) TextButton(onClick = { openNotificationSettings(context) }) {
                     Txt("Pengaturan notifikasi", 12, true, Deep)
                 }
@@ -975,9 +1027,23 @@ internal fun distanceLabel(meters: Double): String {
         SettingRow("Aplikasi Ojol", apps.joinToString(", ").ifBlank { "Pilih aplikasi" }, 4) { edit(3) }
         SettingRow("Jadwal & Wilayah", "${p.area} · ${workDays.joinToString(", ")} · ${p.start}–${p.end}", 7) { detail = "Jadwal & Wilayah" }
     }
+    var emergencyEditor by rememberSaveable { mutableStateOf(false) }
+    var emergencyContact by remember { mutableStateOf(EmergencyContactStore.read(settingsContext)) }
     SettingSection("Notifikasi & Izin") {
         ReminderSetting(prefs)
+        SettingRow("Kontak Orang Tercinta", emergencyContact.summary, 19) { emergencyEditor = true }
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
+    }
+    if (emergencyEditor) {
+        EmergencyContactEditDialog(
+            initial = emergencyContact,
+            onSave = { saved ->
+                EmergencyContactStore.save(settingsContext, saved)
+                emergencyContact = saved
+                emergencyEditor = false
+            },
+            onDismiss = { emergencyEditor = false },
+        )
     }
     var homeEditor by rememberSaveable { mutableStateOf(false) }
     var devScreen by rememberSaveable { mutableStateOf(false) }

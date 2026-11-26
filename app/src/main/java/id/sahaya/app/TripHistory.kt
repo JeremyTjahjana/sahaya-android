@@ -37,7 +37,7 @@ import java.time.LocalDate
 internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>> =
     points.groupBy { Triple(it.shift,it.day,it.segment) }.values.map { group -> group.map { it.lat to it.lon } }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable internal fun TripPerformance(prefs: SharedPreferences, info: (String)->Unit, location: android.location.Location? = null,
     selectedDate: String? = null, selectDate: (String?) -> Unit = {}, onSummary: (LocalDate) -> Unit = {}, projected: FatigueResult? = null, example: Boolean = false) {
     val context=LocalContext.current
@@ -120,11 +120,26 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
             catch (_: Exception) { historyError=true; emptyList() }
     }
     val score = projected?.takeIf { it.at.atZone(TRIP_ZONE).toLocalDate().toString()==today }?.parts?.score
+        ?: DevFatigueState.historyForDate(LocalDate.parse(today))?.score
         ?: snapshots.lastOrNull()?.score
-    val lines = remember(points) { tripLines(points) }
+    val devDay = DevFatigueState.historyForDate(LocalDate.parse(today))
+    val devTrackActive = DevFatigueState.enabled && DevFatigueState.syntheticTrackEnabled && today == currentDate.toString() && DevFatigueState.waypoints.size >= 2
+    val lines = remember(points, devTrackActive, DevFatigueState.waypoints) {
+        if (devTrackActive) DevFatigueState.syntheticLines() else tripLines(points)
+    }
+    val mapWaypoints = if (devTrackActive) DevFatigueState.syntheticWaypoints() else emptyList()
     val distance = remember(lines) { lines.sumOf { segment -> segment.zipWithNext().sumOf { (a,b) ->
         val meters = FloatArray(1); android.location.Location.distanceBetween(a.first,a.second,b.first,b.second,meters); meters[0].toDouble()
     } } }
+    val displayRideMillis = when {
+        devDay != null -> devDay.rideMinutes * 60_000L
+        else -> rideMillis
+    }
+    val displayMeters = when {
+        devTrackActive -> distance.takeIf { it > 0.0 }
+        devDay != null && devDay.distanceMeters > 0.0 -> devDay.distanceMeters
+        else -> distance.takeIf { lines.any { it.size > 1 } }
+    }
     val locale = Locale.forLanguageTag("id-ID")
     val dateLabel = DateTimeFormatter.ofPattern("d MMM", locale)
     val dates = (0L..6L).map { currentDate.minusDays(it) }
@@ -138,16 +153,11 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
         Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFFE5EFE6))) {
             key(today, attempt) { SahayaGoogleMap(0, { mapReady=true; mapError=false }, { mapError=true }, emptyList(), {}, Modifier.fillMaxSize(),
                 location = location.takeIf { lines.isEmpty() },
-                lines = lines, routeMarker = points.lastOrNull()?.let { it.lat to it.lon }) }
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Box {
-                    TripPill(if (today == currentDate.toString()) "Hari Ini · $dayName" else dayName, 15) { menu=true }
-                    DropdownMenu(menu, { menu=false }) {
-                        dates.forEach { day -> DropdownMenuItem(text={ Txt(day.format(dateLabel) + if (day.toString() in days) " · Ada catatan" else "", 13) },
-                            onClick={ selectDate(day.toString().takeUnless { day == currentDate }); menu=false }) }
-                    }
-                }
-                TripPill("Riwayat", 7) { history=true }
+                lines = lines,
+                routeMarker = if (devTrackActive) DevFatigueState.waypoints.lastOrNull()?.let { it.lat to it.lon } else points.lastOrNull()?.let { it.lat to it.lon },
+                waypoints = mapWaypoints) }
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Start) {
+                TripPill(if (today == currentDate.toString()) "Hari Ini · $dayName" else dayName, 15) { history = true }
             }
             if (mapError) TextButton(onClick={ attempt++; mapError=false; mapReady=false }, modifier=Modifier.align(Alignment.Center).background(Color.White, CircleShape)) { Txt("Peta belum dimuat · Coba lagi", 12, true) }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=12.dp).padding(bottom=38.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -166,9 +176,9 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
                 val trackingOn = recordingSelected(enabled, paused)
                 TripMetricsCard(
                     status = status,
-                    recorded = rideMillis != null,
-                    rideMillis = rideMillis,
-                    meters = distance.takeIf { lines.any { it.size > 1 } },
+                    recorded = displayRideMillis != null,
+                    rideMillis = displayRideMillis,
+                    meters = displayMeters,
                     trackingEnabled = trackingOn,
                     onToggleTracking = { on ->
                         TrackingStarter.setEnabled(context, on)
@@ -182,22 +192,88 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
             }
         }
     }
-    if (history) AlertDialog(onDismissRequest={history=false}, title={Txt("Riwayat perjalanan",19,true)},
-        text={Column(Modifier.verticalScroll(rememberScrollState())) {
-            Txt("7 hari kalender WIB · Tersimpan di perangkat",12)
-            val recorded=dates.filter { it.toString() in days }
-            if (recorded.isEmpty()) Txt("Belum ada perjalanan tercatat.",13)
-            recorded.forEach { day -> TextButton(onClick={selectDate(day.toString().takeUnless { day==currentDate }); history=false}) { Txt(day.format(dateLabel) + if (day==currentDate) " · Hari ini" else "",13,true) } }
+    if (history) ModalBottomSheet(
+        onDismissRequest = { history = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Txt("Pilih Tanggal & Riwayat", 20, true)
+            Txt("7 hari kalender WIB · Tersimpan di perangkat", 12, color = Color(0xFF4F6255))
+            Spacer(Modifier.height(2.dp))
+            dates.forEach { day ->
+                val dayStr = day.toString()
+                val isSelected = dayStr == today
+                val hasRecorded = dayStr in days
+                val devRec = DevFatigueState.historyForDate(day)
+                val title = when (day) {
+                    currentDate -> "Hari Ini · ${day.format(dateLabel)}"
+                    currentDate.minusDays(1) -> "Kemarin · ${day.format(dateLabel)}"
+                    else -> day.format(dateLabel)
+                }
+                val subtitle = when {
+                    devRec != null -> "Simulasi · ${rideDuration(devRec.rideMinutes.toDouble())} · Skor ${devRec.score}/100"
+                    hasRecorded -> "Ada catatan rute"
+                    else -> "Belum ada catatan"
+                }
+                Surface(
+                    onClick = {
+                        selectDate(dayStr.takeUnless { day == currentDate })
+                        history = false
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) OnboardingMint else Color(0xFFF7FAF8),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isSelected) OnboardingGreen else Color(0xFFE0E8E2),
+                    ),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(title, 14, true, if (isSelected) OnboardingGreen else Color(0xFF1A2E22))
+                            Txt(subtitle, 12, color = Color(0xFF4F6255))
+                        }
+                        if (isSelected) {
+                            Surface(color = OnboardingGreen, shape = CircleShape) {
+                                Txt("Dipilih", 11, true, Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            val recorded = dates.filter { it.toString() in days }
             if (recorded.isNotEmpty()) {
-                if (today in days) TextButton(onClick={history=false; erase=today}) { Txt("Hapus rute $dayName",12,true) }
-                TextButton(onClick={history=false; erase="all"}) { Txt("Hapus semua rute",12,true) }
+                HorizontalDivider(color = Color(0xFFE4EAE6), modifier = Modifier.padding(vertical = 4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (today in days) {
+                        OutlinedButton(
+                            onClick = { history = false; erase = today },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { Txt("Hapus $dayName", 12, true, Color(0xFF9A2D22)) }
+                    }
+                    OutlinedButton(
+                        onClick = { history = false; erase = "all" },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { Txt("Hapus semua rute", 12, true, Color(0xFF9A2D22)) }
+                }
             }
             val legacy = prefs.all.entries.filter { it.key.startsWith("movement_") && it.value is Long }.sortedByDescending { it.key }.take(7)
             if (legacy.isNotEmpty()) {
-                Txt("Arsip durasi bergerak · Tanpa rute",13,true)
-                legacy.forEach { Txt("${it.key.removePrefix("movement_")} · ${durationClock(it.value as Long)}",12) }
+                Txt("Arsip durasi bergerak · Tanpa rute", 13, true)
+                legacy.forEach { Txt("${it.key.removePrefix("movement_")} · ${durationClock(it.value as Long)}", 12, color = Color(0xFF4F6255)) }
             }
-        }},confirmButton={TextButton(onClick={history=false}){Txt("Tutup",13,true)}})
+        }
+    }
 
     erase?.let { selected -> AlertDialog(onDismissRequest={erase=null},title={Txt("Hapus rute lokal?",18,true)},text={Txt("Pencatatan dijeda jika aktif. ${if(selected=="all") "Semua rute" else "Rute $selected"} dihapus dan tidak bisa dipulihkan lewat SAHAYA.")},confirmButton={TextButton(onClick={scope.launch { try {
         if (prefs.getBoolean(TRACKING_ENABLED,false)) TrackingStarter.pause(context)

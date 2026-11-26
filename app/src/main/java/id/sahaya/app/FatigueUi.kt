@@ -124,6 +124,9 @@ internal fun rideDuration(minutes: Double?): String {
             }
             if (result.parts.score == null) Txt("Data belum lengkap", 14, true)
             FatigueFact("Tidur tercatat", rideDuration(result.sleepMinutes))
+            if (result.sleepDebtHours > 0.05) {
+                FatigueFact("Utang tidur (7 hari)", "${fatigueNumber(result.sleepDebtHours)} jam")
+            }
             FatigueFact("Berkendara tercatat", rideDuration(result.rideMinutes))
             FatigueFact("Di jalan saat prakiraan panas", rideDuration(result.hotMinutes))
             val rest = breaks.filter { it.confirmedAt <= result.at }.sumOf { it.span.minutes }
@@ -330,10 +333,11 @@ internal fun FatigueHowCalculatedScreen(result: FatigueResult?, back: () -> Unit
                 }
             }
         }
-        SummaryPlate("5 Faktor Penilaian") {
+        SummaryPlate("6 Faktor Penilaian") {
             val p = result?.parts
             val factors = listOf(
-                Triple("Durasi Tidur (Maks 30)", "Kurang dari 7 jam tidur dalam 24 jam terakhir menambah poin kelelahan.", p?.sleep),
+                Triple("Durasi Tidur 24 Jam (Maks 30)", "Kurang dari 7 jam tidur dalam 24 jam terakhir menambah poin kelelahan.", p?.sleep),
+                Triple("Utang Tidur Kumulatif 7 Hari (+Maks 15)", "Akumulasi kekurangan tidur (< 7 jam/malam) selama 6 hari sebelumnya menambah beban lelah kronis.", p?.sleepDebt),
                 Triple("Lama Terjaga (Maks 25)", "Terjaga lebih dari 12 jam berturut-turut meningkatkan beban kantuk.", p?.awake),
                 Triple("Beban Berkendara (Maks 20)", "Akumulasi jam narik dan beban perjalanan terbaru. Rehat terkonfirmasi menurunkan beban pendek.", if (p?.rideLong != null && p.rideShort != null) p.rideLong + p.rideShort else null),
                 Triple("Jam Rawan WIB (Maks 15)", "Berkendara pada pukul 00.00–06.00 atau 14.00–16.00 memiliki risiko kantuk biologis lebih tinggi.", p?.clock),

@@ -17,7 +17,11 @@ internal const val FATIGUE_SLEEP_SOURCE = "fatigue_sleep_source"
 internal val fatigueSleepPermission = HealthPermission.getReadPermission(SleepSessionRecord::class)
 internal data class FatigueSleepStage(val span: FatigueSpan, val sleeping: Boolean)
 internal data class FatigueSleepSession(val span: FatigueSpan, val stages: List<FatigueSleepStage>)
-internal data class FatigueSleep(val asleep: List<FatigueSpan>? = null, val wokeAt: Instant? = null)
+internal data class FatigueSleep(
+    val asleep: List<FatigueSpan>? = null,
+    val wokeAt: Instant? = null,
+    val priorSleepMinutesByDay: List<Double> = emptyList(),
+)
 
 internal fun normalizeFatigueSleep(records: List<FatigueSleepSession>, at: Instant): FatigueSleep {
     val window = FatigueSpan(at.minusSeconds(86_400), at)
@@ -38,7 +42,16 @@ internal fun normalizeFatigueSleep(records: List<FatigueSleepSession>, at: Insta
     val latestDay = candidates.firstOrNull()?.first?.atZone(FATIGUE_WIB)?.toLocalDate()
     val sameDay = candidates.filter { it.first.atZone(FATIGUE_WIB).toLocalDate() == latestDay }.sortedByDescending { it.second }
     val main = sameDay.firstOrNull()?.takeIf { sameDay.size == 1 || it.second - sameDay[1].second >= 30 }?.first
-    return FatigueSleep(effective, main)
+    val priorDays = (1L..6L).mapNotNull { daysAgo ->
+        val dayEnd = window.start.minusSeconds((daysAgo - 1) * 86_400)
+        val dayStart = dayEnd.minusSeconds(86_400)
+        val dayWindow = FatigueSpan(dayStart, dayEnd)
+        val dayUsed = complete.mapNotNull { it.span.intersect(dayWindow) }
+        if (dayUsed.isNotEmpty() && dayUsed.all(::known)) {
+            asleep.mapNotNull { it.intersect(dayWindow) }.sumOf { it.minutes }
+        } else null
+    }
+    return FatigueSleep(effective, main, priorDays)
 }
 
 internal fun fatigueHealthClient(context: Context): HealthConnectClient? = runCatching {
@@ -52,7 +65,7 @@ internal suspend fun fatigueCanReadSleep(context: Context): Boolean = try {
 internal suspend fun fatigueSleepRecords(context: Context, at: Instant): List<SleepSessionRecord>? = try {
     val client = fatigueHealthClient(context)
     if (client == null || fatigueSleepPermission !in client.permissionController.getGrantedPermissions()) null else {
-        val filter = TimeRangeFilter.between(at.minusSeconds(172_800), at)
+        val filter = TimeRangeFilter.between(at.minusSeconds(604_800), at)
         val tokens = mutableSetOf<String>()
         val records = mutableListOf<SleepSessionRecord>()
         var token: String? = null

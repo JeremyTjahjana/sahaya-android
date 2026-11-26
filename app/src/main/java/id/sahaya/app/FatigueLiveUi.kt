@@ -76,7 +76,7 @@ internal data class FatigueLiveView(val result: FatigueResult, val recordedMinut
             val weather = if (!activity.rides.isNullOrEmpty() && inPilot) withContext(Dispatchers.IO) {
                 fatigueWeatherCoverage(FatigueWeatherArchive.read(context), window, true)
             } else emptyList()
-            val result = fatigueScore(FatigueInput(at, sleep.asleep, sleep.wokeAt, activity.rides, breaks, weather))
+            val result = fatigueScore(FatigueInput(at, sleep.asleep, sleep.wokeAt, activity.rides, breaks, weather, sleep.priorSleepMinutesByDay))
             if (epoch == TripStore.epoch.get() && context.hasPreciseLocation() && prefs.getBoolean(TRACKING_ENABLED, false) &&
                 optIn == prefs.getBoolean(FATIGUE_SLEEP_OPT_IN, false) && source == prefs.getString(FATIGUE_SLEEP_SOURCE, null)) {
                 val candidate = fatigueBreakCandidate(captured.first, at)?.takeIf { c -> breaks.none { it.span.intersect(FatigueSpan(Instant.ofEpochMilli(c.startWall), Instant.ofEpochMilli(c.endWall))) != null } }

@@ -21,7 +21,8 @@ internal fun SahayaGoogleMap(
     modifier: Modifier = Modifier, location: Location? = null, locateRequest: Int = 0,
     preview: Boolean = false,
     lines: List<List<Pair<Double, Double>>> = emptyList(),
-    routeMarker: Pair<Double, Double>? = null
+    routeMarker: Pair<Double, Double>? = null,
+    waypoints: List<DevWaypoint> = emptyList(),
 ) {
     val context = LocalContext.current
     val ready = remember(context) { context.googleMapsReady() }
@@ -82,6 +83,21 @@ internal fun SahayaGoogleMap(
                 fillColor=Color(0x2211663B),strokeColor=Color(0xFF11663B),strokeWidth=1f)
         }
         routeMarker?.let { Marker(state=rememberUpdatedMarkerState(LatLng(it.first,it.second)),title="Titik GPS terakhir tersimpan",icon=driverIcon) }
+        waypoints.forEachIndexed { idx, wp ->
+            val letter = ('A' + idx).toString()
+            key("wp-$idx-${wp.lat}-${wp.lon}") {
+                Marker(
+                    state = rememberUpdatedMarkerState(LatLng(wp.lat, wp.lon)),
+                    title = "Titik $letter · ${wp.name}",
+                    snippet = "Rute Sintetis Mode Dev",
+                    icon = BitmapDescriptorFactory.defaultMarker(
+                        if (idx == 0) BitmapDescriptorFactory.HUE_AZURE
+                        else if (idx == waypoints.lastIndex) BitmapDescriptorFactory.HUE_RED
+                        else BitmapDescriptorFactory.HUE_GREEN
+                    ),
+                )
+            }
+        }
         lines.filter { it.size >= 2 }.forEach { line -> Polyline(points=line.map { LatLng(it.first,it.second) },color=Color(0xFF1BA75F),width=11f) }
     }
 }

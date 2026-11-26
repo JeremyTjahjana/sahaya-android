@@ -30,20 +30,23 @@ internal data class FatigueInput(
     val wokeAt: Instant? = null,
     val rides: List<FatigueSpan>? = null,
     val breaks: List<FatigueBreak> = emptyList(),
-    val weather: List<FatigueWeather> = emptyList()
+    val weather: List<FatigueWeather> = emptyList(),
+    val priorSleepMinutesByDay: List<Double> = emptyList(),
 )
 internal data class FatigueParts(
     val sleep: Double?, val awake: Double?, val clock: Double,
-    val rideLong: Double?, val rideShort: Double?, val heat: Double?
+    val rideLong: Double?, val rideShort: Double?, val heat: Double?,
+    val sleepDebt: Double = 0.0,
 ) {
-    val all get() = listOf(sleep, awake, clock, rideLong, rideShort, heat)
+    val all get() = listOf(sleep, awake, clock, rideLong, rideShort, heat, sleepDebt)
     val total: Double? get() = if (all.any { it == null }) null else all.sumOf { checkNotNull(it) }
     val score: Int? get() = total?.let { floor(it + 0.5).toInt().coerceIn(0, 100) }
 }
 internal data class FatigueResult(
     val at: Instant, val parts: FatigueParts, val sleepMinutes: Double?, val awakeMinutes: Double?,
     val rideMinutes: Double?, val hotMinutes: Double?, val recentLoadMinutes: Double?,
-    val missing: Set<FatigueMissing>
+    val missing: Set<FatigueMissing>,
+    val sleepDebtHours: Double = 0.0,
 )
 internal enum class FatigueMissing { SLEEP, WAKE, RIDES, WEATHER }
 private fun clip(x: Double) = x.coerceIn(0.0, 1.0)
@@ -89,6 +92,9 @@ internal fun fatigueAddRideLoad(load: Double, rideMinutes: Double) = (load + rid
 internal fun fatigueRestCredit(load: Double, restMinutes: Double) = load * 0.5.pow(restMinutes / 30.0)
 internal fun fatigueExcessHeat(celsius: Double, rh: Double) = max(fatigueHeatIndexC(celsius, rh) - 32.0, 0.0)
 
+internal fun fatigueCumulativeSleepDebtHours(priorSleepMinutesByDay: List<Double>): Double =
+    priorSleepMinutesByDay.sumOf { minutes -> max(0.0, 7.0 - minutes.coerceAtLeast(0.0) / 60.0) }
+
 internal fun fatigueResultFromFeatures(
     at: Instant,
     sleepMinutes: Double?,
@@ -97,20 +103,26 @@ internal fun fatigueResultFromFeatures(
     rideMinutes: Double?,
     recentLoadMinutes: Double?,
     degreeHours: Double?,
-    hotMinutes: Double?
-): FatigueResult = FatigueResult(at, FatigueParts(
-    sleepMinutes?.let { 30.0 * clip((7.0 - it / 60.0) / 3.0) },
-    awakeMinutes?.let { 25.0 * clip((it / 60.0 - 12.0) / 8.0) },
-    clockPoints,
-    rideMinutes?.let { 12.0 * clip(it / 360.0) },
-    recentLoadMinutes?.let { 8.0 * clip(it / 120.0) },
-    degreeHours?.let { 10.0 * clip(it / 12.0) }
-), sleepMinutes, awakeMinutes, rideMinutes, hotMinutes, recentLoadMinutes, buildSet {
-    if (sleepMinutes == null) add(FatigueMissing.SLEEP)
-    if (awakeMinutes == null) add(FatigueMissing.WAKE)
-    if (rideMinutes == null) add(FatigueMissing.RIDES)
-    if (degreeHours == null && rideMinutes != null) add(FatigueMissing.WEATHER)
-})
+    hotMinutes: Double?,
+    sleepDebtHours: Double = 0.0,
+): FatigueResult {
+    val debtHours = sleepDebtHours.coerceAtLeast(0.0)
+    val debtPoints = 15.0 * clip(debtHours / 10.0)
+    return FatigueResult(at, FatigueParts(
+        sleepMinutes?.let { 30.0 * clip((7.0 - it / 60.0) / 3.0) },
+        awakeMinutes?.let { 25.0 * clip((it / 60.0 - 12.0) / 8.0) },
+        clockPoints,
+        rideMinutes?.let { 12.0 * clip(it / 360.0) },
+        recentLoadMinutes?.let { 8.0 * clip(it / 120.0) },
+        degreeHours?.let { 10.0 * clip(it / 12.0) },
+        debtPoints,
+    ), sleepMinutes, awakeMinutes, rideMinutes, hotMinutes, recentLoadMinutes, buildSet {
+        if (sleepMinutes == null) add(FatigueMissing.SLEEP)
+        if (awakeMinutes == null) add(FatigueMissing.WAKE)
+        if (rideMinutes == null) add(FatigueMissing.RIDES)
+        if (degreeHours == null && rideMinutes != null) add(FatigueMissing.WEATHER)
+    }, debtHours)
+}
 
 internal fun fatigueScore(input: FatigueInput): FatigueResult {
     val at = input.at
@@ -135,9 +147,10 @@ internal fun fatigueScore(input: FatigueInput): FatigueResult {
     }
     val heatKnown = rideMinutes != null && (rideMinutes == 0.0 ||
         (!overlaps && kotlin.math.abs(covered - rideMinutes) < 0.000001))
+    val debtHours = fatigueCumulativeSleepDebtHours(input.priorSleepMinutesByDay)
     return fatigueResultFromFeatures(
         at, sleep, awake, fatigueClockPoints(at.atZone(FATIGUE_WIB).hour), rideMinutes, recent,
-        degreeHours.takeIf { heatKnown }, hot.takeIf { heatKnown }
+        degreeHours.takeIf { heatKnown }, hot.takeIf { heatKnown }, debtHours
     )
 }
 

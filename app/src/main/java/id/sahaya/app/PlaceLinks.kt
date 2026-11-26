@@ -6,6 +6,22 @@ import android.content.Intent
 import android.location.Location
 import android.net.Uri
 
+internal fun openPlaceDirections(context: Context, place: BogorPlace, origin: Location?): Boolean {
+    val point = "${place.latitude},${place.longitude}"
+    if (launch(context, Uri.parse("google.navigation:q=$point"), "com.google.android.apps.maps")) return true
+    val fallback = if (origin != null) {
+        Uri.parse("https://www.openstreetmap.org/directions").buildUpon()
+            .appendQueryParameter("engine", "fossgis_osrm_car")
+            .appendQueryParameter("route", "${origin.latitude},${origin.longitude};$point").build()
+    } else {
+        Uri.parse("https://www.openstreetmap.org/").buildUpon()
+            .appendQueryParameter("mlat", place.latitude.toString())
+            .appendQueryParameter("mlon", place.longitude.toString())
+            .fragment("map=18/${place.latitude}/${place.longitude}").build()
+    }
+    return launch(context, fallback)
+}
+
 internal fun openPlaceLink(context: Context, place: BogorPlace, origin: Location?): Boolean {
     val point = "${place.latitude},${place.longitude}"
     val query = listOfNotNull(place.name, place.address, "Kota Bogor").joinToString(", ")

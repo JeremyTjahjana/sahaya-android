@@ -153,14 +153,14 @@ internal class DriveTracking : Service() {
             generation=UUID.randomUUID().toString()
             bucket=next
             state=CaptureState(activeMs=prior?.activeMs ?: 0,movingMs=prior?.movingMs ?: 0,
-                segment=prior?.lastSegment ?: 0,notified=!next.scheduled || prior?.workNoticeClaimed==true)
+                segment=prior?.lastSegment ?: 0,notified=prior?.workNoticeClaimed==true)
             dao.putShift(TripShift(next.id,generation,"ACTIVE",state.activeMs,state.movingMs,state.segment,
                 prior?.lastWall ?: 0,prior?.workNoticeClaimed ?: false,next.day))
             true
         }
         if (!opened || !eligible()) return false
         stopWindow.reset()
-        if (next.scheduled) TripNotices.restore(this) else if (previous?.scheduled==true) TripNotices.clear(this)
+        TripNotices.restore(this)
         return eligible()
     }
     private suspend fun capture(location: Location) {

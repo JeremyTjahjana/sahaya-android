@@ -20,30 +20,40 @@ internal val OnboardingGreen = Color(0xFF176241)
 @Composable
 internal fun RedesignedOnboarding(
     step: Int, profile: ProfileDraft, onProfile: (ProfileDraft) -> Unit, allowLocationUses: () -> Unit,
-    onBack: () -> Unit, onNext: () -> Unit, onFinish: (HomeLocation?) -> Unit,
+    onBack: () -> Unit, onNext: () -> Unit, onFinish: (HomeLocation?, EmergencyContact?) -> Unit,
 ) {
     var locationChosen by rememberSaveable { mutableStateOf(false) }
+    var pendingHome by remember { mutableStateOf<HomeLocation?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     when (step) {
         3 -> OnboardingPermissions(locationChosen, {
             locationChosen = true
             allowLocationUses()
         }, onBack, onNext)
-        4 -> GoogleHomeAddressScreen(onBack, onFinish)
+        4 -> GoogleHomeAddressScreen(onBack, { home ->
+            pendingHome = home
+            onNext()
+        }, stepNumber = 5, totalSteps = 6)
+        5 -> EmergencyContactOnboardingStep(
+            initial = remember { EmergencyContactStore.read(context) },
+            onBack = onBack,
+            onFinish = { contact -> onFinish(pendingHome, contact) },
+        )
         else -> IntroStep(step, profile, onProfile, onBack, onNext)
     }
 }
 
 @Composable
-internal fun OnboardingProgress(step: Int, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun OnboardingProgress(step: Int, onBack: (() -> Unit)?, modifier: Modifier = Modifier, totalSteps: Int = 6) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             if (onBack == null) Txt("Sahaya", 15, true)
             else TextButton(onClick = onBack, contentPadding = PaddingValues(end = 12.dp)) { Txt("‹  Kembali", 14, true) }
-            Txt("Langkah $step/5", 13)
+            Txt("Langkah $step/$totalSteps", 13)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(5) { index ->
+            repeat(totalSteps) { index ->
                 Spacer(Modifier.weight(1f).height(5.dp).background(
                     if (index < step) OnboardingGreen else Color(0xFFD4DFD7), RoundedCornerShape(3.dp)))
             }

@@ -50,7 +50,8 @@ internal object TripNotices {
         val eligible=mutableSetOf<String>()
         dao.pendingNotices().forEach { notice ->
             val shift=dao.shift(notice.shift)
-            if (window?.start?.toEpochMilli()!=notice.shift || shift?.phase !in listOf("ACTIVE","INTERRUPTED")) {
+            val matchesWindow = window == null || window.start.toEpochMilli() == notice.shift
+            if (!matchesWindow || shift?.phase !in listOf("ACTIVE","INTERRUPTED")) {
                 dao.markNotice(notice.shift,"ACK")
             } else {
                 eligible.add("trip:${notice.shift}")

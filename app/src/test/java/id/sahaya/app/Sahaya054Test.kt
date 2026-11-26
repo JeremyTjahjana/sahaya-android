@@ -24,7 +24,6 @@ class Sahaya054Test {
         val base = Instant.parse("2026-11-26T03:00:00Z")
         val rows = listOf(
             FatigueCaptureInterval(base.toEpochMilli(), base.plusSeconds(600).toEpochMilli(), moving = true, generation = "gen1", inPilot = true),
-            // 2-minute GPS gap in the same session
             FatigueCaptureInterval(base.plusSeconds(720).toEpochMilli(), base.plusSeconds(1320).toEpochMilli(), moving = true, generation = "gen1", inPilot = true),
         )
         val activity = fatigueRecordedActivity(rows, base.plusSeconds(1800))
@@ -38,7 +37,6 @@ class Sahaya054Test {
     fun cumulativeSleepDebtAddsPointsOverSevenDays() {
         val at = LocalDate.of(2026, 11, 26).atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
         val noDebt = fatigueResultFromFeatures(at, 420.0, 720.0, 0.0, 60.0, 60.0, 0.0, 0.0, sleepDebtHours = 0.0)
-        // 6 prior days of 5 hours sleep each => 6 * 2h = 12h debt => caps at +15 points
         val debtHours = fatigueCumulativeSleepDebtHours(List(6) { 300.0 })
         assertEquals(12.0, debtHours, 0.01)
         val withDebt = fatigueResultFromFeatures(at, 420.0, 720.0, 0.0, 60.0, 60.0, 0.0, 0.0, sleepDebtHours = debtHours)
@@ -53,11 +51,36 @@ class Sahaya054Test {
     }
 
     @Test
-    fun emergencyContactPhoneNormalizationAndMessage() {
-        assertEquals("628123456789", normalizeWhatsAppPhone("0812-3456-789"))
-        assertEquals("628123456789", normalizeWhatsAppPhone("+62 812 3456 789"))
+    fun emergencyContactMessageAndOptionalEmail() {
+        val empty = EmergencyContact()
+        assertFalse(empty.hasContact)
+        assertFalse(empty.isActive)
+        val active = EmergencyContact("Siti", "Istri", "siti@contoh.id", enabled = true)
+        assertTrue(active.isActive)
         val msg = buildCriticalFatigueMessage("Budi", 94)
         assertTrue(msg.contains("Budi"))
         assertTrue(msg.contains("94/100"))
+    }
+
+    @Test
+    fun parseOsrmRoadRouteExtractsPointsAndDistance() {
+        val json = """{"code":"Ok","routes":[{"distance":4520.5,"geometry":{"type":"LineString","coordinates":[[106.7905,-6.5950],[106.7950,-6.5960],[106.8071,-6.6012]]}}]}"""
+        val parsed = parseOsrmRouteJson(json)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.roadFollowed)
+        assertEquals(4520.5, parsed.distanceMeters, 0.1)
+        assertEquals(3, parsed.points.size)
+        assertEquals(-6.5950, parsed.points.first().first, 0.0001)
+        assertEquals(106.7905, parsed.points.first().second, 0.0001)
+    }
+
+    @Test
+    fun driverRecommendationsFocusOnHydrationAndTomorrowStart() {
+        val at = LocalDate.of(2026, 11, 26).atTime(18, 0).atZone(FATIGUE_WIB).toInstant()
+        val high = fatigueResultFromFeatures(at, 240.0, 1080.0, 0.0, 300.0, 120.0, 8.0, 90.0, sleepDebtHours = 6.0)
+        val tips = buildDriverRecommendations(high, 300.0, restMinutes = 0, pm25 = 42.0)
+        assertEquals(2, tips.size)
+        assertTrue(tips[0].second.contains("cairan", ignoreCase = true) || tips[0].second.contains("hidrasi", ignoreCase = true))
+        assertTrue(tips[1].second.contains("waktu mulai besok", ignoreCase = true))
     }
 }

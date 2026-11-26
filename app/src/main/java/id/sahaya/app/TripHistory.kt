@@ -124,7 +124,14 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
         ?: snapshots.lastOrNull()?.score
     val devDay = DevFatigueState.historyForDate(LocalDate.parse(today))
     val devTrackActive = DevFatigueState.enabled && DevFatigueState.syntheticTrackEnabled && today == currentDate.toString() && DevFatigueState.waypoints.size >= 2
-    val lines = remember(points, devTrackActive, DevFatigueState.waypoints) {
+    LaunchedEffect(devTrackActive, DevFatigueState.waypoints) {
+        if (devTrackActive) {
+            val solved = resolveRoadRoute(DevFatigueState.waypoints)
+            DevFatigueState.routedPath = solved.points
+            DevFatigueState.routedDistanceMeters = solved.distanceMeters
+        }
+    }
+    val lines = remember(points, devTrackActive, DevFatigueState.waypoints, DevFatigueState.routedPath) {
         if (devTrackActive) DevFatigueState.syntheticLines() else tripLines(points)
     }
     val mapWaypoints = if (devTrackActive) DevFatigueState.syntheticWaypoints() else emptyList()
@@ -136,7 +143,7 @@ internal fun tripLines(points: List<TripPoint>): List<List<Pair<Double,Double>>>
         else -> rideMillis
     }
     val displayMeters = when {
-        devTrackActive -> distance.takeIf { it > 0.0 }
+        devTrackActive -> DevFatigueState.syntheticDistanceMeters().takeIf { it > 0.0 }
         devDay != null && devDay.distanceMeters > 0.0 -> devDay.distanceMeters
         else -> distance.takeIf { lines.any { it.size > 1 } }
     }

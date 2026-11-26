@@ -187,9 +187,8 @@ private val SheetGreen = Color(0xFF28B463)
                 Txt(if (place == null) "Tambah tempat" else "Kontribusi tempat", 24, true)
                 Txt(when {
                     isSample -> "Tidak disimpan setelah aplikasi ditutup."
-                    local?.submitted == true -> "Sudah diajukan · perubahan di sini hanya tersimpan di HP."
-                    editingNew && community != null -> "Draf dan foto tetap di HP. Usulan baru publik setelah 5 konfirmasi driver pilot."
-                    else -> "Hanya disimpan di perangkat ini."
+                    editingNew -> "Langsung tersimpan ke database dan tampil di peta."
+                    else -> "Perubahan langsung tersimpan ke database."
                 }, 13, color = Color(0xFF5D6B62))
             }
             if (editingNew) {
@@ -309,28 +308,13 @@ private val SheetGreen = Color(0xFF28B463)
                         Txt("Batal", 15, true, SheetGreen)
                     }
                 }
-                if (editingNew && !isSample && community != null) {
-                    Button(
-                        enabled = canSave && payload.valid && duplicate == null,
-                        onClick = { confirmSend = true },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = SheetGreen, contentColor = Color.White),
-                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
-                    ) { Txt(if (busy) "Memproses…" else "Ajukan tempat", 15, true, Color.White) }
-                } else {
-                    Button(
-                        enabled = canSave,
-                        onClick = { persist(false) },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = SheetGreen, contentColor = Color.White),
-                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
-                    ) { Txt(if (editingNew) "Simpan Draf" else "Simpan Info", 15, true, Color.White) }
-                }
-            }
-            if (editingNew && !isSample && community != null) {
-                TextButton(enabled = canSave, onClick = { persist(false) }, modifier = Modifier.align(Alignment.End)) {
-                    Txt("Simpan Draf Lokal", 13, true, SheetGreen)
-                }
+                Button(
+                    enabled = canSave,
+                    onClick = { persist(false) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = SheetGreen, contentColor = Color.White),
+                    modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+                ) { Txt(if (editingNew) "Tambah Tempat" else "Simpan Info", 15, true, Color.White) }
             }
         }
     }

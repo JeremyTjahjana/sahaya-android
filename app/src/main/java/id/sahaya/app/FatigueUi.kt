@@ -186,7 +186,7 @@ internal fun rideDuration(minutes: Double?): String {
 }
 @Composable internal fun FatigueDailyScreen(date: LocalDate, result: FatigueResult?, readings: List<FatigueResult> = emptyList(),
     recordedMinutes: Double? = null, snapshots: List<FatigueSnapshotRow> = emptyList(), dayRideMinutes: Double? = null,
-    breaks: List<FatigueBreak> = emptyList(), example: Boolean = false, back: () -> Unit) {
+    breaks: List<FatigueBreak> = emptyList(), pm25: Double? = null, example: Boolean = false, back: () -> Unit) {
     val today = LocalDate.now(FATIGUE_WIB)
     val selected = result?.takeIf { it.at.atZone(FATIGUE_WIB).toLocalDate() == date }
     val points = (readings.filter { it.at.atZone(FATIGUE_WIB).toLocalDate()==date }.mapNotNull { r -> r.parts.score?.let { r.at to it } } +
@@ -206,7 +206,7 @@ internal fun rideDuration(minutes: Double?): String {
                 Art(R.drawable.v3_helmet, Modifier.size(28.dp))
             }
         }
-        if (date==today) SummaryPlate("Rekomendasi tidur & istirahat") {
+        if (date==today) {
             var wakeMenu by remember { mutableStateOf(false) }
             var wakeOption by remember { mutableStateOf(java.time.LocalTime.of(5, 30)) }
             val rec = remember(selected?.parts?.score, wakeOption) {
@@ -214,35 +214,64 @@ internal fun rideDuration(minutes: Double?): String {
             }
             val fmt = DateTimeFormatter.ofPattern("HH.mm")
             val hoursLabel = if (rec.durationMinutes % 60 == 0) "${rec.durationMinutes / 60} jam" else "${rec.durationMinutes / 60} j ${rec.durationMinutes % 60} m"
-            Txt("${rec.levelLabel} · ${rec.guidance}", 13, color = FatigueMuted)
-            Box {
-                Surface(onClick = { wakeMenu = true }, shape = CircleShape, color = Color(0xFFF8FAF8), border = BorderStroke(1.dp, FatigueBorder)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).background(Color(0xFF1A2E22), CircleShape), contentAlignment = Alignment.Center) {
-                            NavGlyph(15, Color.White)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFFEAF8EF),
+                border = BorderStroke(2.dp, Color(0xFF22B55E)),
+                shadowElevation = 4.dp,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = Color(0xFF176241), shape = CircleShape) {
+                            Txt("PRIORITAS PEMULIHAN", 10, true, Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Txt("Jam bangun besok: ${rec.wakeTime.format(fmt)} · $hoursLabel", 14, true, modifier = Modifier.weight(1f))
+                        Surface(color = Color.White, shape = CircleShape) {
+                            Txt("Target $hoursLabel", 11, true, OnboardingGreen, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
                     }
-                }
-                DropdownMenu(wakeMenu, { wakeMenu = false }) {
-                    listOf(
-                        java.time.LocalTime.of(4, 30),
-                        java.time.LocalTime.of(5, 0),
-                        java.time.LocalTime.of(5, 30),
-                        java.time.LocalTime.of(6, 0),
-                        java.time.LocalTime.of(6, 30),
-                        java.time.LocalTime.of(7, 0),
-                    ).forEach { time ->
-                        DropdownMenuItem(text = { Txt("Bangun pukul ${time.format(fmt)}") }, onClick = { wakeOption = time; wakeMenu = false })
+                    Txt("Rekomendasi Tidur Malam Ini", 21, true, Color(0xFF113D27))
+                    Surface(color = Color(0xFF176241), shape = RoundedCornerShape(16.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(Modifier.size(40.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                                NavGlyph(21, Color.White)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Txt("Mulai tidur pukul ${rec.bedTime.format(fmt)}", 12, color = Color(0xFFD0F1DC))
+                                Txt("${rec.bedTime.format(fmt)} – ${rec.wakeTime.format(fmt)} WIB", 22, true, Color.White)
+                            }
+                        }
                     }
-                }
-            }
-            Surface(color = OnboardingMint, shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NavGlyph(21, Color(0xFF1A2E22))
-                    Spacer(Modifier.width(10.dp))
-                    Txt("Sisihkan waktu ${rec.bedTime.format(fmt)}–${rec.wakeTime.format(fmt)}", 15, true)
+                    Txt("${rec.levelLabel} · ${rec.guidance}", 13, color = Color(0xFF1E4731))
+                    if ((selected?.sleepDebtHours ?: 0.0) >= 2.0) {
+                        Txt("Utang tidur 7 hari: ${fatigueNumber(selected?.sleepDebtHours)} jam. Tidur lebih awal malam ini membantu mencicil pemulihan.", 12, true, Color(0xFF9A3E12))
+                    }
+                    Box {
+                        Surface(onClick = { wakeMenu = true }, shape = CircleShape, color = Color.White, border = BorderStroke(1.dp, Color(0xFFB7DEC6))) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(22.dp).background(Color(0xFF176241), CircleShape), contentAlignment = Alignment.Center) {
+                                    NavGlyph(15, Color.White)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Txt("Ubah jam bangun besok: ${rec.wakeTime.format(fmt)} WIB", 13, true, Color(0xFF176241), modifier = Modifier.weight(1f))
+                            }
+                        }
+                        DropdownMenu(wakeMenu, { wakeMenu = false }) {
+                            listOf(
+                                java.time.LocalTime.of(4, 30),
+                                java.time.LocalTime.of(5, 0),
+                                java.time.LocalTime.of(5, 30),
+                                java.time.LocalTime.of(6, 0),
+                                java.time.LocalTime.of(6, 30),
+                                java.time.LocalTime.of(7, 0),
+                            ).forEach { time ->
+                                DropdownMenuItem(text = { Txt("Bangun pukul ${time.format(fmt)}") }, onClick = { wakeOption = time; wakeMenu = false })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -276,7 +305,44 @@ internal fun rideDuration(minutes: Double?): String {
                     Txt("Rehat terkonfirmasi: $restMinutes mnt", 14, true, Color(0xFF1A2E22), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
                 }
             }
+            selected?.parts?.let { p ->
+                val chips = listOfNotNull(
+                    p.sleep?.takeIf { it > 0.5 }?.let { "Tidur +${it.toInt()}" },
+                    p.sleepDebt.takeIf { it > 0.5 }?.let { "Utang 7h +${it.toInt()}" },
+                    p.awake?.takeIf { it > 0.5 }?.let { "Terjaga +${it.toInt()}" },
+                    if (p.rideLong != null && p.rideShort != null && (p.rideLong + p.rideShort) > 0.5) "Berkendara +${(p.rideLong + p.rideShort).toInt()}" else null,
+                    p.heat?.takeIf { it > 0.5 }?.let { "Panas +${it.toInt()}" },
+                    p.clock.takeIf { it > 0.5 }?.let { "Jam rawan +${it.toInt()}" },
+                )
+                if (chips.isNotEmpty()) {
+                    Txt("Penyumbang lelah utama:", 12, true, FatigueMuted)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chips.take(3).forEach { label ->
+                            Surface(color = Color(0xFFF1F6F3), shape = CircleShape) {
+                                Txt(label, 11, true, Color(0xFF284534), modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), max = 1)
+                            }
+                        }
+                    }
+                }
+            }
             Txt("Berhenti biasa tidak dihitung rehat", 12, color = FatigueMuted)
+        }
+        val tips = remember(selected, shownRide, restMinutes, pm25) {
+            buildDriverRecommendations(selected, shownRide, restMinutes, pm25)
+        }
+        if (tips.isNotEmpty()) SummaryPlate("Rekomendasi untuk Kamu") {
+            tips.forEachIndexed { idx, (icon, title, detail) ->
+                if (idx > 0) HorizontalDivider(color = Color(0xFFE6ECE8))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.size(34.dp).background(OnboardingMint, CircleShape), contentAlignment = Alignment.Center) {
+                        Txt(icon, 16)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Txt(title, 14, true)
+                        Txt(detail, 12, color = FatigueMuted)
+                    }
+                }
+            }
         }
         if (points.isNotEmpty()) SummaryPlate("Perubahan yang penting") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
@@ -293,12 +359,54 @@ internal fun rideDuration(minutes: Double?): String {
                             }
                             Box(Modifier.size(18.dp).background(dotColor, CircleShape))
                         }
-                        Txt("${DateTimeFormatter.ofPattern("HH.mm").withZone(FATIGUE_WIB).format(at)} · $score/100", 12, true)
+                        Txt(DateTimeFormatter.ofPattern("HH.mm").withZone(FATIGUE_WIB).format(at), 11, color = FatigueMuted)
+                        Txt("$score/100", 12, true, dotColor)
                     }
                 }
             }
         }
     }
+}
+
+internal fun buildDriverRecommendations(
+    result: FatigueResult?,
+    rideMinutes: Double?,
+    restMinutes: Int,
+    pm25: Double?,
+): List<Triple<String, String, String>> {
+    val score = result?.parts?.score ?: 0
+    val hotMin = result?.hotMinutes ?: 0.0
+    val hydration = if (hotMin >= 45.0) {
+        Triple(
+            "💧",
+            "Cukupi kebutuhan cairan",
+            "Kamu berkendara ${rideDuration(hotMin)} di cuaca panas. Minum air putih secara bertahap agar tubuh tetap bugar.",
+        )
+    } else {
+        Triple(
+            "💧",
+            "Jaga hidrasi selama narik",
+            "Biasakan minum segelas air putih setiap 1–2 jam saat menepi agar konsentrasi tetap terjaga.",
+        )
+    }
+    val tomorrowStart = when {
+        score >= 65 -> Triple(
+            "🌤️",
+            "Saran waktu mulai besok: 07.00–08.00 WIB",
+            "Kelelahan hari ini tinggi. Tunda jam mulai besok agar kamu mendapat waktu tidur penuh sebelum kembali ke jalan.",
+        )
+        score >= 35 -> Triple(
+            "🌤️",
+            "Saran waktu mulai besok: 06.30–07.00 WIB",
+            "Beri jeda pemulihan yang cukup malam ini, lalu mulai narik di pagi hari saat udara masih sejuk.",
+        )
+        else -> Triple(
+            "🌤️",
+            "Saran waktu mulai besok: sesuai ritme pagi",
+            "Kondisi hari ini terjaga baik. Kamu bisa mulai besok pagi saat lalu lintas masih lebih tenang.",
+        )
+    }
+    return listOf(hydration, tomorrowStart)
 }
 
 @Composable

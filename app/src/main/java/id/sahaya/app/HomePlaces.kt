@@ -46,9 +46,18 @@ internal fun visiblePlaces(state: NearbyUiState, places: List<BogorPlace>, extra
         }.distinctBy { it.place.id }.sortedBy { it.meters } else nearbyPlaces(local,state.category ?: PlaceCategory.Food,latitude,longitude).places
         return if (state.cheapest) sortByPrice(nearby,extras) else nearby
     }
-    val byId=state.results.associateBy { it.place.id }
-    val ranked=state.results.map { RankedPlace(it.place.id,it.meters,it.google?.range,it.google?.level) }
-    return (if (state.restOnly) restSuggestions(ranked) else rankedPlaces(ranked,state.cheapest)).mapNotNull { byId[it.id] }
+    val localAdded = extras.contributedPlaces().filter { state.category == null || it.category == state.category }.map { place ->
+        val dist = FloatArray(1)
+        android.location.Location.distanceBetween(latitude, longitude, place.latitude, place.longitude, dist)
+        PlaceDistance(place, dist[0].toDouble(), null)
+    }
+    val combined = (state.results + localAdded).distinctBy { it.place.id }
+    val byId = combined.associateBy { it.place.id }
+    val ranked = combined.map { item ->
+        val extraPrice = extras.recordFor(item.place)?.price?.let { RupiahRange(it.min, it.max.takeIf { m -> m > it.min }) }
+        RankedPlace(item.place.id, item.meters, item.google?.range ?: extraPrice, item.google?.level)
+    }
+    return (if (state.restOnly) restSuggestions(ranked) else rankedPlaces(ranked, state.cheapest)).mapNotNull { byId[it.id] }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

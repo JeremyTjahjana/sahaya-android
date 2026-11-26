@@ -162,6 +162,9 @@ internal object DevFatigueState {
         private set
     var syntheticTrackEnabled by mutableStateOf(true)
     var waypoints by mutableStateOf(DEFAULT_BOGOR_WAYPOINTS)
+    var routedPath by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
+    var routedDistanceMeters by mutableStateOf<Double?>(null)
+    var testHighFatigueEmailSignal by mutableIntStateOf(0)
 
     fun open(today: LocalDate) {
         day = today
@@ -203,11 +206,49 @@ internal object DevFatigueState {
 
     fun syntheticLines(): List<List<Pair<Double, Double>>> =
         if (enabled && syntheticTrackEnabled && waypoints.size >= 2) {
-            listOf(waypoints.map { it.lat to it.lon })
+            val path = routedPath.takeIf { it.size >= 2 } ?: waypoints.map { it.lat to it.lon }
+            listOf(path)
         } else emptyList()
+
+    fun syntheticDistanceMeters(): Double =
+        routedDistanceMeters ?: devTrackDistanceMeters(waypoints)
 
     fun syntheticWaypoints(): List<DevWaypoint> =
         if (enabled && syntheticTrackEnabled) waypoints else emptyList()
+
+    fun timelineFor(targetDate: LocalDate): List<FatigueResult> {
+        if (!enabled || targetDate != day) return emptyList()
+        val endResult = applied ?: return emptyList()
+        val sleepMin = endResult.sleepMinutes ?: 360.0
+        val rideTotal = (endResult.rideMinutes ?: 240.0).coerceAtLeast(0.0)
+        val hotTotal = (endResult.hotMinutes ?: 0.0).coerceAtLeast(0.0)
+        val restMin = appliedRestMinutes.toDouble().coerceAtLeast(0.0)
+        val debtH = endResult.sleepDebtHours
+        val wakeHours = ((endResult.awakeMinutes ?: 720.0) / 60.0).coerceAtLeast(11.0)
+        fun snap(hour: Int, minute: Int, rideFrac: Double, hotFrac: Double, applyRest: Boolean, hoursBeforeEnd: Double, clockPts: Double): FatigueResult {
+            val t = targetDate.atTime(hour, minute).atZone(FATIGUE_WIB).toInstant()
+            val r = rideTotal * rideFrac
+            val h = hotTotal * hotFrac
+            val load = if (applyRest && restMin > 0.0) fatigueRestCredit(fatigueAddRideLoad(0.0, r), restMin) else fatigueAddRideLoad(0.0, r)
+            return fatigueResultFromFeatures(
+                at = t,
+                sleepMinutes = sleepMin,
+                awakeMinutes = (wakeHours - hoursBeforeEnd).coerceAtLeast(0.5) * 60.0,
+                clockPoints = clockPts,
+                rideMinutes = r,
+                recentLoadMinutes = load,
+                degreeHours = h / 60.0 * fatigueExcessHeat(32.0, 65.0),
+                hotMinutes = h,
+                sleepDebtHours = debtH,
+            )
+        }
+        return listOf(
+            snap(7, 0, 0.0, 0.0, false, 11.0, 0.0),
+            snap(11, 30, 0.45, 0.25, false, 6.5, 0.0),
+            snap(14, 30, 0.72, 0.75, true, 3.5, 5.0),
+            endResult,
+        )
+    }
 
     fun historyForDate(targetDate: LocalDate): DevDayHistory? {
         if (!enabled) return null
@@ -248,6 +289,11 @@ internal fun DevFatigueScreen(close: () -> Unit) {
     val today = remember { LocalDate.now(FATIGUE_WIB) }
     val lookup = remember(context) { AndroidHomeAddressLookup(context) }
     LaunchedEffect(today) { DevFatigueState.open(today) }
+    LaunchedEffect(DevFatigueState.waypoints) {
+        val solved = resolveRoadRoute(DevFatigueState.waypoints)
+        DevFatigueState.routedPath = solved.points
+        DevFatigueState.routedDistanceMeters = solved.distanceMeters
+    }
     val draft = DevFatigueState.draft
     val calculation = remember(today, draft) { devFatigueCalculate(today, draft) }
     var notifFeedback by remember { mutableStateOf<String?>(null) }
@@ -423,8 +469,8 @@ internal fun DevFatigueScreen(close: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Txt("Tampilkan Rute Sintetis di Kinerja", 14, true)
-                    val totalKm = devTrackDistanceMeters(DevFatigueState.waypoints) / 1000.0
-                    Txt("${DevFatigueState.waypoints.size} titik · Total ${kmFmt.format(totalKm)} km", 12, color = OnboardingGreen)
+                    val totalKm = DevFatigueState.syntheticDistanceMeters() / 1000.0
+                    Txt("${DevFatigueState.waypoints.size} titik · Mengikuti jalan · ${kmFmt.format(totalKm)} km", 12, color = OnboardingGreen)
                 }
                 Switch(
                     checked = DevFatigueState.syntheticTrackEnabled,
@@ -538,6 +584,14 @@ internal fun DevFatigueScreen(close: () -> Unit) {
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-stop10"),
             ) { Txt("🛋️ Tes Deteksi Istirahat 10 Menit", 13, true, OnboardingGreen) }
+            OutlinedButton(
+                onClick = {
+                    DevFatigueState.testHighFatigueEmailSignal++
+                    close()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("dev-notif-email"),
+            ) { Txt("📧 Tes Peringatan Email Kelelahan Tinggi", 13, true, Color(0xFFC94A29)) }
             notifFeedback?.let { Txt(it, 12, color = OnboardingGreen) }
         }
 

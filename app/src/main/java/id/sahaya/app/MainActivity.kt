@@ -502,9 +502,10 @@ private fun SharedPreferences.save(p: ProfileDraft) {
         if (fatigueDate != null) Box(Modifier.weight(1f)) {
             FatigueDailyScreen(fatigueDate!!, fatigue.result, recordedMinutes = fatigue.recordedMinutes,
                 snapshots = if (projected != null && summaryDay == today) emptyList() else savedSummary,
-                readings = emptyList(),
+                readings = DevFatigueState.timelineFor(fatigueDate!!),
                 dayRideMinutes = if (devProjected != null && summaryDay == today) devProjected.rideMinutes else recordedRideMillis(summaryIntervals, summaryStart, summaryEnd)?.div(60_000.0),
                 breaks = fatigue.breaks,
+                pm25 = air?.getOrNull()?.pm25,
                 example = false) { fatigueDate = null }
         } else key(tab) {
             if (tab == 0 || tab == 1) DataRefresh(pulling, refreshAll, Modifier.fillMaxWidth().weight(1f)) {
@@ -558,6 +559,17 @@ private fun SharedPreferences.save(p: ProfileDraft) {
                 }
             } else if (liveScore == null || liveScore <= 90) {
                 lastCriticalScore = null
+            }
+        }
+        val testEmailSignal = DevFatigueState.testHighFatigueEmailSignal
+        LaunchedEffect(testEmailSignal) {
+            if (testEmailSignal > 0) {
+                val saved = EmergencyContactStore.read(context)
+                val target = if (saved.hasContact) saved.copy(enabled = true)
+                else EmergencyContact("Keluarga", "Istri", "keluarga@contoh.id", enabled = true)
+                val testScore = (liveScore ?: 92).coerceAtLeast(91)
+                postCriticalFatigueNotification(context, testScore, target)
+                criticalContactAlert = testScore to target
             }
         }
         criticalContactAlert?.let { (alertScore, contact) ->
@@ -786,21 +798,14 @@ private val priceDate = DateTimeFormatter.ofPattern("d MMMM uuuu", indonesia)
             }
         }
     }
-    if (guide) AlertDialog(onDismissRequest = { guide = false }, title = { Txt("Panduan udara", 20, true) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Txt("PM2.5 adalah estimasi per jam untuk wilayah Bogor. Kategori ini bukan ISPU resmi atau pengukuran per jalan.", 13)
-            AirBand.entries.forEach { row ->
-                Gap(12)
-                Txt("${row.label} · ${row.range} µg/m³", 13, true, airBandColor(row))
-                Txt(row.advice, 13)
-            }
-            Gap(12)
-            val open = androidx.compose.ui.platform.LocalUriHandler.current
-            TextButton(onClick = { open.openUri("https://open-meteo.com/en/docs/air-quality-api") }, contentPadding = PaddingValues(0.dp)) {
-                Txt("Data: CAMS ENSEMBLE · Open-Meteo", 12, true, Deep)
-            }
+    if (guide) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { guide = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = Fog) {
+            AirQualityGuideScreen(reading?.pm25) { guide = false }
         }
-    }, confirmButton = { TextButton(onClick = { guide = false }) { Txt("Tutup", 13, true, Deep) } })
+    }
 }
 
 private fun airBandColor(band: AirBand): Color = when (band) {
@@ -1031,7 +1036,7 @@ internal fun distanceLabel(meters: Double): String {
     var emergencyContact by remember { mutableStateOf(EmergencyContactStore.read(settingsContext)) }
     SettingSection("Notifikasi & Izin") {
         ReminderSetting(prefs)
-        SettingRow("Kontak Orang Tercinta", emergencyContact.summary, 19) { emergencyEditor = true }
+        SettingRow("Email Orang Tercinta", emergencyContact.summary, 19) { emergencyEditor = true }
         SettingRow("Izin & Privasi", "Lokasi, deteksi gerak, & data Google", 11) { detail = "Izin & Privasi" }
     }
     if (emergencyEditor) {
